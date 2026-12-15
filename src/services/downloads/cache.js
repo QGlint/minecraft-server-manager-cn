@@ -81,4 +81,25 @@ function bind(file, containerPath) {
   return { hostPath: toHostPath(file), containerPath, mode: 'ro' };
 }
 
-module.exports = { artifact, bind, valid, cacheDir };
+async function summary() {
+  const dir = cacheDir();
+  const stats = { files: 0, bytes: 0 };
+  let entries;
+  try {
+    entries = await fsp.readdir(dir, { withFileTypes: true });
+  } catch (err) {
+    if (err.code === 'ENOENT') return stats;
+    throw err;
+  }
+  for (const entry of entries) {
+    if (!entry.isFile() || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})\.jar$/.test(entry.name)) continue;
+    const stat = await fsp.stat(safeJoin(dir, entry.name)).catch(() => null);
+    if (stat) {
+      stats.files++;
+      stats.bytes += stat.size;
+    }
+  }
+  return stats;
+}
+
+module.exports = { artifact, bind, valid, cacheDir, summary };

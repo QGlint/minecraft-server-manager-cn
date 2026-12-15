@@ -637,10 +637,15 @@ router.post(
 );
 
 const downloadSources = require('../../services/downloads/sources');
-router.get('/settings/downloads', requireRoleKeys('admin'), (req, res) => {
-  const { mode, base, mirror } = downloadSources.policy();
-  res.json({ ok: true, mode, base, mirror });
-});
+router.get(
+  '/settings/downloads',
+  requireRoleKeys('admin'),
+  asyncHandler(async (req, res) => {
+    const { mode, base, mirror } = downloadSources.policy();
+    const cache = await require('../../services/downloads/cache').summary();
+    res.json({ ok: true, mode, base, mirror, cache, ...downloadSources.diagnostics() });
+  })
+);
 router.post(
   '/settings/downloads',
   requireRoleKeys('admin'),

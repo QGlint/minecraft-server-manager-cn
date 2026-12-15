@@ -72,6 +72,7 @@ test('verified disk cache coalesces writes, rejects damaged bytes and repairs a 
   await cache.artifact(spec);
   assert.equal(stub.mock.callCount(), 4);
   await assert.rejects(cache.artifact({ ...spec, digest: 'f'.repeat(64) }), /checksum/);
+  assert.deepEqual(await cache.summary(), { files: 1, bytes: 4 });
   assert.deepEqual(fs.readdirSync(cache.cacheDir()), [digest + '.jar']);
 });
 

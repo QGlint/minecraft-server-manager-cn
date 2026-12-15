@@ -9,6 +9,16 @@ const logger = require('../../logger')('downloads');
 const BMCL = 'https://bmclapi2.bangbang93.com';
 const pending = new Map();
 const cooldown = new Map();
+let lastFallback = null;
+
+function diagnostics() {
+  const throttled = [];
+  for (const [host, until] of cooldown) {
+    if (until <= Date.now()) cooldown.delete(host);
+    else throttled.push({ host, until });
+  }
+  return { lastFallback, throttled };
+}
 
 function validateSource(mode, base = '') {
   if (!['auto', 'official', 'bmclapi', 'custom'].includes(mode)) throw httpError(400, 'Unknown download source');
@@ -70,17 +80,19 @@ async function request(
         const retry = res.headers.get('retry-after');
         if (res.status === 429 || (res.status === 503 && retry)) cooldown.set(host, Date.now() + retryDelay(retry));
         await res.body?.cancel();
-        throw httpError(502, 'HTTP ' + res.status + ' from ' + host);
+        throw Object.assign(httpError(502, 'HTTP ' + res.status + ' from ' + host), { code: 'HTTP ' + res.status });
       }
       return await consume(res, mirror);
     } catch (err) {
       failure = err;
-      if (mirror)
+      if (mirror) {
+        lastFallback = { host, reason: err.code || err.name, at: Date.now() };
         logger.warn('Mirror request failed, trying upstream.', {
           host,
           reason: err.code || err.name,
           status: err.status,
         });
+      }
     }
   }
   throw failure;
@@ -97,4 +109,4 @@ async function readText(res, limit = 4 * 1024 * 1024) {
   return Buffer.concat(chunks).toString('utf8');
 }
 
-module.exports = { policy, validateSource, singleFlight, request, readText, retryDelay };
+module.exports = { diagnostics, policy, validateSource, singleFlight, request, readText, retryDelay };

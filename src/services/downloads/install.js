@@ -89,22 +89,32 @@ async function minecraftJar(mc, source) {
   const digest = manifest.versions.find((v) => v.id === mc)?.sha1;
   if (!/^[0-9a-f]{40}$/.test(digest)) throw new Error('No Minecraft version digest');
   const metaPath = '/v1/packages/' + digest + '/' + mc + '.json';
-  const info = await sources.request(
-    'https://piston-meta.mojang.com' + metaPath,
-    { source, mirrorPath: '/version/' + mc + '/json', guarded: true },
-    async (res) => {
-      const text = await sources.readText(res);
-      if (crypto.createHash('sha1').update(text).digest('hex') !== digest)
-        throw new Error('Minecraft metadata checksum mismatch');
-      const server = JSON.parse(text).downloads?.server;
-      if (
-        !/^[0-9a-f]{40}$/.test(server?.sha1) ||
-        server.url !== 'https://piston-data.mojang.com/v1/objects/' + server.sha1 + '/server.jar'
-      )
-        throw new Error('Invalid Minecraft server download');
-      return server;
-    }
-  );
+  const key = 'minecraft-server:' + digest;
+  const cached = db.get('SELECT value_json FROM api_cache WHERE key=?', key);
+  const info = cached
+    ? JSON.parse(cached.value_json)
+    : await sources.request(
+        'https://piston-meta.mojang.com' + metaPath,
+        { source, mirrorPath: '/version/' + mc + '/json', guarded: true },
+        async (res) => {
+          const text = await sources.readText(res);
+          if (crypto.createHash('sha1').update(text).digest('hex') !== digest)
+            throw new Error('Minecraft metadata checksum mismatch');
+          const server = JSON.parse(text).downloads?.server;
+          if (
+            !/^[0-9a-f]{40}$/.test(server?.sha1) ||
+            server.url !== 'https://piston-data.mojang.com/v1/objects/' + server.sha1 + '/server.jar'
+          )
+            throw new Error('Invalid Minecraft server download');
+          return server;
+        }
+      );
+  if (!cached)
+    db.run(
+      "INSERT OR REPLACE INTO api_cache(key,value_json,fetched_at) VALUES(?,?,datetime('now'))",
+      key,
+      JSON.stringify({ url: info.url, sha1: info.sha1 })
+    );
   return cache.artifact({
     source,
     url: info.url,

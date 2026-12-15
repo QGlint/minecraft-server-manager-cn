@@ -1,3 +1,4 @@
+import { t } from '../lib/i18n.js';
 import { parseExtra } from '../lib/extraEnv.js';
 // Settings page: API key save/test + localization + users CRUD + backup retention.
 import { toast } from '../lib/toast.js';
@@ -71,14 +72,36 @@ function init() {
     });
   }
 
+  async function downloadStatus() {
+    const res = await fetch('/api/settings/downloads', { headers: { Accept: 'application/json' } });
+    if (!res.ok) throw new Error();
+    const data = await res.json();
+    const parts = [
+      data.mirror || t('Official'),
+      t('Cached files') + ' ' + data.cache.files + ' (' + (data.cache.bytes / 1048576).toFixed(1) + ' MB)',
+    ];
+    if (data.lastFallback)
+      parts.push(
+        t('Last fallback') +
+          ' ' +
+          data.lastFallback.host +
+          ' ' +
+          data.lastFallback.reason +
+          ' ' +
+          new Date(data.lastFallback.at).toLocaleString()
+      );
+    for (const { host, until } of data.throttled)
+      parts.push(host + ' ' + t('Retry after') + ' ' + new Date(until).toLocaleString());
+    document.getElementById('download-status').textContent = parts.join(' · ');
+    return data;
+  }
   const source = document.getElementById('download-source');
   if (source) {
     const base = document.getElementById('mirror-url');
     const save = document.getElementById('download-save');
     const toggle = () => base.classList.toggle('hidden', source.value !== 'custom');
     source.addEventListener('change', toggle);
-    fetch('/api/settings/downloads', { headers: { Accept: 'application/json' } })
-      .then((r) => r.json())
+    downloadStatus()
       .then((data) => {
         if (!data.ok) throw new Error();
         source.value = data.mode;
@@ -89,7 +112,10 @@ function init() {
       .catch(() => toast('Could not load download settings.', { kind: 'error' }));
     save.addEventListener('click', async () => {
       const res = await post('/api/settings/downloads', { mode: source.value, base: base.value.trim() });
-      if (res?.ok) toast('Download source saved.');
+      if (res?.ok) {
+        toast('Download source saved.');
+        downloadStatus().catch(() => toast('Could not load download settings.', { kind: 'error' }));
+      }
     });
   }
 
@@ -126,6 +152,7 @@ function init() {
         if (res) {
           if (locNote)
             locNote.textContent = `Currently: ${res.localization.timezone} · ${res.localization.locale || ''}`;
+          if (source) downloadStatus().catch(() => toast('Could not load download settings.', { kind: 'error' }));
           toast(`Time zone set to ${res.localization.timezone}. Refresh to apply everywhere.`);
         }
       });

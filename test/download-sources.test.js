@@ -53,6 +53,9 @@ test('invalid mirror metadata and rate limits fall back without caching bad resp
   for (let i = 0; i < 2; i++)
     await sources.request('https://official.example/test', { mirrorPath: '/test' }, (r) => r.json());
   assert.equal(calls, 2);
+  const stats = sources.diagnostics();
+  assert.equal(stats.lastFallback.reason, 'HTTP 429');
+  assert.equal(stats.throttled[0].host, 'mirror.example');
   assert.equal(sources.retryDelay('120'), 120000);
   assert.equal(sources.retryDelay(null), 60000);
 });
