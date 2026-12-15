@@ -1,0 +1,95 @@
+# Minecraft Server Manager 简体中文版
+
+[上游英文说明](README.md) · [服务端配置](docs/README.md) · [备份与恢复](docs/backups.md)
+
+这是基于 [anefzaoui/minecraft-server-manager](https://github.com/anefzaoui/minecraft-server-manager) 的分支，沿用官方 [itzg/minecraft-server](https://github.com/itzg/docker-minecraft-server) 镜像。可在创建向导选择 LittleSkin，按地区选择下载源，也可以管理已有实例的额外环境变量。
+
+## 用 Docker Compose 安装
+
+需要 Linux、Docker Engine、Compose v2 或更高版本，以及可访问 Docker 的账号。在本分支的仓库根目录运行以下命令。已有 `.env` 时请直接编辑它，避免覆盖现有设置。
+
+```sh
+mkdir -p data
+test -f .env || printf 'DATA_DIR_HOST=%s/data\nMSM_REGION=CN\n' "$PWD" > .env
+docker compose config --quiet
+docker compose up -d --build
+docker compose logs --tail=60 panel
+```
+
+默认只监听 [本机 25564 端口](http://127.0.0.1:25564)。从其他设备访问时，可通过 SSH 本地端口转发或受保护的反向代理连接。若初始化页面要求六位 PIN 码，请查看面板容器启动日志。不要公开日志中的 PIN。面板能控制宿主机 Docker，只有可信管理员应能访问它。务必保护 RCON 端口。
+
+首次设置时选择国家或地区和时区。国内可选中国和 `Asia/Shanghai`。右上角可单独切换简体中文、英文或自动，浏览器会记住选择。容器内的地区可能与宿主机不同，首次启动可用 `MSM_REGION=CN` 指定。国际部署可删除此项，在面板选择实际地区，或将下载源设为官方。
+
+> 本分支默认从当前源码构建。英文 README 中的一键安装脚本和默认发行版指向上游，会安装上游面板。切换前请备份整个数据目录，包括隐藏文件、数据库和密钥。同一个数据目录只能由一个面板管理。
+
+### 常用配置
+
+在 Compose 同目录的 `.env` 中填写，调整后运行 `docker compose up -d`。面板内已保存的地区和下载源优先使用。镜像仓库和构建源应由部署者选用可信服务。
+
+| 变量                               | 用途                                                                                                                                         |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATA_DIR_HOST`                    | 必填，宿主机绝对路径。面板容器内映射为 `/data`。                                                                                             |
+| `PANEL_HOST`、`PANEL_PORT`         | 面板宿主机监听地址和端口，默认为 `127.0.0.1` 和 `25564`。                                                                                    |
+| `MSM_REGION`、`MSM_LANGUAGE`       | 初始国家代码及默认语言。语言可用 `auto`、`zh-CN` 或 `en`。                                                                                   |
+| `MSM_DOWNLOAD_SOURCE`              | 初始值可用 `auto`、`official`、`bmclapi` 或 `custom`。                                                                                       |
+| `MSM_MIRROR_URL`                   | 自定义源使用兼容 BMCLAPI 的公网 HTTPS 根地址，不含凭据、查询参数和片段。                                                                     |
+| `MSM_CACHE_DIR`                    | `DATA_DIR_HOST/cache/` 下的子目录名，默认 `downloads`。允许字母、数字、短横线和下划线。                                                      |
+| `MC_IMAGE_REPO_CN`                 | 国内模式下可选的 itzg 镜像仓库，不带标签，需要同步 `latest` 及所需的 Java 标签。                                                             |
+| `MC_IMAGE_REPO`                    | 所有地区使用的固定仓库。设置后优先于国内仓库。留空使用地区策略。                                                                             |
+| `NODE_IMAGE`、`NPM_REGISTRY`       | 构建面板时使用的 Node 24 Alpine 基础镜像和 npm 仓库。请勿把凭据写入构建参数。                                                                |
+| `PANEL_IMAGE`、`PANEL_PULL_POLICY` | 已发布的面板镜像及拉取策略。默认 `msm-cn:local` 和 `build`。使用可信预构建镜像时设为对应标签和 `missing` 或 `always`，启动时去掉 `--build`。 |
+| `PANEL_RELEASE_REPO`               | 面板版本检查使用的 GitHub 仓库，格式为 `组织/仓库`。留空检查上游，检查本身不会替换容器。                                                     |
+
+Docker 拉取发生在面板启动之前。默认使用宿主机已有的 Docker Hub 镜像加速配置，不会自动修改守护进程或安装证书。无法直接拉取时可使用已同步的可信仓库，或在联网环境用 `docker image save` 导出并在目标机用 `docker image load` 导入。游戏 Java 运行时随 itzg 镜像提供，无需在宿主机另装 Java。
+
+### 启用 SELinux 的主机
+
+数据目录使用 Docker 的 [共享标签 `:z`](https://docs.docker.com/engine/storage/bind-mounts/#configure-the-selinux-label)，让面板和游戏容器能共同访问。请只挂载独立的数据目录，切勿将整个主目录、系统目录或 Docker 套接字重新标记。
+
+若面板日志显示连接 Docker 出现 `EACCES`，请先检查套接字权限和 SELinux 审计记录。优先使用部署环境已有的最小权限策略。确认是 SELinux 拒绝访问、且信任当前面板镜像时，可选择以下兼容配置。它通过 Docker 的 [label=disable](https://docs.docker.com/reference/cli/docker/container/run/) 取消面板容器的标签隔离，宿主机和游戏容器仍保持原策略。后续更新和停止时也使用相同的两个 `-f` 参数。
+
+```sh
+docker compose -f docker-compose.yml -f compose.selinux.yml up -d --build
+```
+
+## 下载源与缓存
+
+打开「设置 → 下载源」。自动模式在地区为 CN 时优先使用 BMCLAPI，其他地区使用官方源。手动指定优先。镜像失败时尝试原站，429 限流会按 Retry-After 暂停该来源，未提供时默认等待一分钟。页面显示缓存占用、本次面板运行期间的最近回退和限流信息。
+
+| 资源                                   | 当前行为                                                                                                                                                |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Minecraft 版本清单、Fabric 加载器列表  | 按源缓存。镜像失败时回退官方。                                                                                                                          |
+| NeoForge、Forge 构建列表               | 镜像读取 Maven XML。官方 NeoForge 读取 JSON。Forge 推荐标签取自官方。                                                                                   |
+| 固定版本原版服                         | 支持 1.18 至 1.29 和年份版本的正式版本号。核对版本 JSON 和服务端 JAR 的 SHA-1 后，以只读文件交给 itzg 的 CUSTOM 入口，保留原版系列及面板内的原版类型。  |
+| 固定 Forge、NeoForge                   | 优先使用校验后的本地安装器，预取安装清单中有摘要且路径匹配的 Maven 依赖。NeoForge 26.4.0.28-beta 内置已核对的 SHA-256。其他版本需要能取得官方校验文件。 |
+| LittleSkin 和自定义认证                | 自动下载固定版本的 authlib-injector，使用发布方 SHA-256 校验。                                                                                          |
+| Quilt、Fabric 安装器、整合包和模组平台 | 继续使用原有镜像及平台接口，保留下载授权、版本固定和已有校验逻辑。第三方安装器仍可能访问原站。                                                          |
+
+如需使用预下载，请同时选定 Minecraft 和加载器的具体版本。动态版本、手动指定安装器、无法校验的安装资源和未覆盖的依赖仍交由镜像处理。源设置对后续面板请求和新建或重建容器生效。不会接管容器内所有 HTTPS 流量。
+
+下载文件按摘要存储，缓存命中时重新校验。镜像缺失、下载中断或节点异常时可在冷却后重试，已完成的文件可以复用。缓存中的 JAR 可能正被容器只读挂载，直接清空会使容器下次启动失败。迁移时一并保留缓存和数据目录，路径变化后重建实例。不要将数据库、密钥、存档或日志提交至 Git。
+
+## 玩家认证
+
+在创建向导或已有实例的「设置 → 配置 → 玩家认证」中选择模式。已有实例保存后应用更改并重建容器。切换认证服务可能改变玩家 UUID，请先备份存档、白名单和管理员名单。
+
+- **Microsoft / Mojang** 使用官方在线认证。
+- **LittleSkin** 自动使用 `https://littleskin.cn/api/yggdrasil`，不需要打开高级选项。玩家要在启动器使用相同的认证服务。
+- **自定义 Yggdrasil** 填写 HTTPS API 根地址，不能填写账号密码、查询参数或 JVM 参数。
+- **离线模式** 关闭身份校验，玩家可能冒用他人的名称。
+
+外置认证保持 `ONLINE_MODE=true`，自动以只读方式挂载 authlib-injector 1.2.8，并在已有 `JVM_OPTS` 后添加一次 Agent 参数。下载或校验失败会阻止生成错误的认证容器。不要同时手动加载同一个 Agent。已有手工配置会保留，迁移前请移除旧的 authlib-injector 参数。面板不会自动关闭安全档案校验。自定义服务需确认是否支持当前版本的玩家密钥和签名聊天。
+
+## 环境变量与更新
+
+「设置 → 新建服务器的默认环境变量」由管理员设置，创建时复制。各实例的显式值优先，修改全局默认值不会批量改变已有实例。已有实例可在配置页展开「额外环境变量」，每行填写 `KEY=value`，删除一行即可取消设置。有专用控件的变量在相应栏目修改。面板负责 EULA、RCON 和容器端口等保留项。额外变量以明文存储，切勿填写凭据。克隆使用上游蓝图脱敏规则。
+
+更新源码部署时，先备份数据并切换到已测试的目标提交，再运行以下命令。面板升级和游戏服版本升级独立进行。
+
+```sh
+docker compose up -d --build
+docker compose ps
+docker compose logs --tail=60 panel
+```
+
+使用预构建镜像时，更新 `.env` 中的标签后执行 `docker compose pull panel` 和 `docker compose up -d --no-build`。如需回滚，恢复原代码或镜像以及对应的数据备份。仓库沿用原有 GitHub Actions 检查和 GHCR 多架构发布流程。

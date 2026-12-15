@@ -7,7 +7,10 @@
 # (public/dist/js). MSM_SKIP_POSTINSTALL=1 makes the install-time postinstall
 # hook a no-op; the bundles are built explicitly after the source copy so the
 # COPY ordering below decides exactly when Tailwind + esbuild re-run.
-FROM node:24-alpine AS build
+ARG NODE_IMAGE=node:24-alpine
+FROM ${NODE_IMAGE} AS build
+ARG NPM_REGISTRY=https://registry.npmjs.org
+ENV npm_config_registry=${NPM_REGISTRY}
 WORKDIR /app
 ARG PNPM_VERSION=11.25.0
 ENV MSM_SKIP_POSTINSTALL=1
@@ -42,7 +45,8 @@ COPY src ./src
 RUN pnpm run build
 
 # Runtime stage: production deps + the app, with the built CSS + JS bundles overlaid.
-FROM node:24-alpine
+FROM ${NODE_IMAGE}
+ARG NPM_REGISTRY=https://registry.npmjs.org
 WORKDIR /app
 # LOG_PRETTY=false: logs are newline-delimited JSON on stdout for the container
 # runtime to collect; the pretty transport is a dev-only convenience.
@@ -62,7 +66,7 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 # (the one allowed script, esbuild's, is a devDependency), so scripts/ needn't
 # be present for this layer and seed-script churn can't invalidate it.
 RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
-    pnpm install --frozen-lockfile --prod --ignore-scripts
+    npm_config_registry="${NPM_REGISTRY}" pnpm install --frozen-lockfile --prod --ignore-scripts
 # Least-volatile inputs first so a src-only change re-copies as little as possible.
 COPY --from=build /app/public ./public
 COPY views ./views

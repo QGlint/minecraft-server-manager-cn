@@ -1,0 +1,7 @@
+# Optional, only for hosts where SELinux denies the panel access to docker.sock.
+# This relaxes SELinux isolation for the trusted panel alone. Never relabel the
+# Docker socket. Game containers retain their default SELinux confinement.
+services:
+  panel:
+    security_opt:
+      - label=disable

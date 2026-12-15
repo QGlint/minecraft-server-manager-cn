@@ -86,6 +86,8 @@ function detectSystemTimezone() {
 
 /** Best-effort ISO-3166 alpha-2 country from the host locale (e.g. "US"). */
 function detectSystemCountry() {
+  const initial = process.env.MSM_REGION?.trim().toUpperCase();
+  if (initial && isValidCountry(initial)) return initial;
   try {
     const loc = Intl.DateTimeFormat().resolvedOptions().locale || '';
     const m = /-([A-Za-z]{2})\b/.exec(loc);

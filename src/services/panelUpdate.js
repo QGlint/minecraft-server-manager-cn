@@ -12,9 +12,11 @@ const db = require('../db');
 const githubApi = require('./githubApi');
 const installedVersion = require('../../package.json').version;
 
-const PANEL_REPO = 'anefzaoui/minecraft-server-manager';
+const PANEL_REPO = process.env.PANEL_RELEASE_REPO?.trim() || 'anefzaoui/minecraft-server-manager';
 // Mapped result row (the underlying github: row already carries ETag + TTL).
-const CACHE_KEY = 'panel-latest-release';
+const CACHE_KEY = process.env.PANEL_RELEASE_REPO?.trim()
+  ? 'panel-latest-release:' + PANEL_REPO
+  : 'panel-latest-release';
 const RELEASES_CACHE_KEY = `github:/repos/${PANEL_REPO}/releases?per_page=10`;
 
 /** "v1.2.3" or "1.2.3" -> [1,2,3]; anything else (pre-release tags, junk) -> null. */

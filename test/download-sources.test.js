@@ -59,3 +59,12 @@ test('invalid mirror metadata and rate limits fall back without caching bad resp
   assert.equal(sources.retryDelay('120'), 120000);
   assert.equal(sources.retryDelay(null), 60000);
 });
+
+test('Compose region seeds automatic settings until an administrator chooses a country', () => {
+  process.env.MSM_REGION = 'cn';
+  settings.setCountry('auto');
+  assert.equal(settings.getCountry(), 'CN');
+  settings.setCountry('DE');
+  assert.equal(settings.getCountry(), 'DE');
+  delete process.env.MSM_REGION;
+});

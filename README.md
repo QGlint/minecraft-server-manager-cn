@@ -1,5 +1,7 @@
 # Minecraft Server Manager
 
+[简体中文 · 安装与配置](README.zh-CN.md) · This fork builds from source with Docker Compose. The upstream installer and release links below point to the original English distribution.
+
 <p align="center">
   <img src="docs/screenshots/01-dashboard.png" alt="Dashboard with all Minecraft servers at a glance" width="920">
 </p>
