@@ -68,3 +68,50 @@ test('Compose region seeds automatic settings until an administrator chooses a c
   assert.equal(settings.getCountry(), 'DE');
   delete process.env.MSM_REGION;
 });
+
+test('Quilt falls back to its own Maven repository on registry failure', async (t) => {
+  const urls = [];
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    urls.push(url);
+    return urls.length === 1
+      ? new Response('offline', { status: 502 })
+      : new Response('<metadata><version>0.30.1</version></metadata>');
+  });
+  const result = await loaders.getBuilds('quilt');
+  assert.equal(result.builds[1].version, '0.30.1');
+  assert.deepEqual(urls, [
+    'https://meta.quiltmc.org/v3/versions/loader',
+    'https://maven.quiltmc.org/repository/release/org/quiltmc/quilt-loader/maven-metadata.xml',
+  ]);
+});
+
+test('platform library reuse checks the current file against the published digest', async () => {
+  const fs = require('node:fs'),
+    crypto = require('node:crypto'),
+    library = require('../src/services/library');
+  const { dataPath } = require('../src/storage/pathGuard');
+  const file = dataPath('mod.jar');
+  fs.writeFileSync(file, 'test');
+  for (const [platform, algo] of [
+    ['modrinth', 'sha512'],
+    ['curseforge', 'sha1'],
+  ]) {
+    const meta = {
+      category: 'mod',
+      platform,
+      projectId: 'p1',
+      fileId: 'v1',
+      filename: 'test.jar',
+      expectedHashes: { [algo]: crypto.createHash(algo).update('test').digest('hex') },
+    };
+    const row = await library.importFile(file, meta);
+    const db = require('../src/db');
+    db.run('UPDATE library_files SET platform=? WHERE id=?', platform, row.id);
+    const url = 'https://127.0.0.1/invalid';
+    const hit = await library.downloadToLibrary(url, meta);
+    assert.equal(hit.id, row.id);
+    fs.writeFileSync(dataPath(row.rel_path), 'edited');
+    await assert.rejects(library.downloadToLibrary(url, meta), /private or internal/);
+    fs.writeFileSync(dataPath(row.rel_path), 'test');
+  }
+});

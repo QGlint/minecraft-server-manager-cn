@@ -121,10 +121,27 @@ async function fabricBuilds({ fresh } = {}) {
 }
 
 async function quiltBuilds({ fresh } = {}) {
-  const list = await cachedJson('loader:quilt', 'https://meta.quiltmc.org/v3/versions/loader', {
-    nonEmpty: isNonEmptyArray,
-    fresh,
-  });
+  let list;
+  try {
+    list = await cachedJson('loader:quilt', 'https://meta.quiltmc.org/v3/versions/loader', {
+      nonEmpty: (rows) => isNonEmptyArray(rows) && rows.every((row) => typeof row?.version === 'string' && row.version),
+      fresh,
+    });
+  } catch {
+    // Quilt publishes its own Maven metadata. BMCLAPI's Forge/Fabric Maven
+    // routes do not imply that it also carries org.quiltmc.
+    const data = await cachedJson(
+      'loader:quilt-maven',
+      'https://maven.quiltmc.org/repository/release/org/quiltmc/quilt-loader/maven-metadata.xml',
+      {
+        headers: { Accept: 'application/xml' },
+        parse: parseMavenResponse,
+        nonEmpty: hasVersions,
+        fresh,
+      }
+    );
+    list = data.versions.map((version) => ({ version }));
+  }
   // Quilt's list is in publish order (0.19.4 above 0.20.0-beta.14): sort it.
   return list
     .filter((v) => v && v.version)

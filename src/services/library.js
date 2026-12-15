@@ -17,6 +17,7 @@ const { dataPath } = require('../storage/pathGuard');
 const { recordEvent } = require('../events');
 const { safeFetch } = require('../utils/urlGuard');
 const contentHashes = require('../utils/contentHashes');
+const downloadCache = require('./downloads/cache');
 const logger = require('../logger')(path.basename(__filename));
 
 const CATEGORY_DIR = {
@@ -44,6 +45,29 @@ const MAX_DOWNLOAD_BYTES = 8 * 1024 ** 3;
 async function downloadToLibrary(url, meta, { onProgress = () => {}, actor = 'system', serverId = null } = {}) {
   const category = meta.category || 'mod';
   const expected = contentHashes.strongest(meta.expectedHashes);
+  // Platform resolution (including distribution permissions) has already run.
+  // A library file may be hard-linked to a writable instance: always re-hash.
+  if (
+    ['modrinth', 'curseforge'].includes(meta.platform) &&
+    meta.projectId &&
+    meta.fileId &&
+    meta.filename &&
+    expected &&
+    expected.hex.length === { sha1: 40, sha256: 64, sha512: 128 }[expected.algo]
+  ) {
+    const hit = db.get(
+      'SELECT * FROM library_files WHERE category=? AND platform=? AND project_id=? AND file_id=? AND filename=?',
+      category,
+      meta.platform,
+      String(meta.projectId),
+      String(meta.fileId),
+      sanitizeFilename(meta.filename)
+    );
+    if (hit && (await downloadCache.valid(dataPath(hit.rel_path), expected.hex))) {
+      onProgress({ receivedBytes: hit.size_bytes, totalBytes: hit.size_bytes });
+      return hit;
+    }
+  }
   const tmpFile = dataPath('tmp', `dl-${nanoid(6)}`);
   // SSRF-guarded: rejects private/loopback/link-local targets and re-checks every
   // redirect hop, so a user-supplied "direct" URL can't reach internal services.
@@ -117,7 +141,17 @@ async function downloadToLibrary(url, meta, { onProgress = () => {}, actor = 'sy
   }
   const existing = db.get('SELECT * FROM library_files WHERE sha256 = ? AND category = ?', sha256, category);
   if (existing) {
-    await fsp.rm(tmpFile, { force: true });
+    // If a previous download was deleted or modified, replace the library
+    // entry atomically. Never write through an instance's existing hard link.
+    try {
+      const dest = dataPath(existing.rel_path);
+      if (!(await downloadCache.valid(dest, sha256))) {
+        await fsp.mkdir(path.dirname(dest), { recursive: true });
+        await fsp.rename(tmpFile, dest);
+      }
+    } finally {
+      await fsp.rm(tmpFile, { force: true });
+    }
     // The file was already in the library, but its icon may never have cached
     // (transient fetch failure at the original add) - retry now that we have a
     // fresh iconUrl to work from.

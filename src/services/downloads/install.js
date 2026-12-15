@@ -19,6 +19,9 @@ const repositories = [
   ['https://maven.minecraftforge.net/', '/maven/'],
   ['https://libraries.minecraft.net/', '/libraries/'],
   ['https://maven.fabricmc.net/', '/maven/'],
+  ['https://repo.maven.apache.org/maven2/', '/maven/'],
+  ['https://repo1.maven.org/maven2/', '/maven/'],
+  ['https://files.minecraftforge.net/maven/', '/maven/'],
 ];
 
 // Published releases with independently checked digests can bootstrap even when
@@ -145,13 +148,31 @@ async function prepare(server, env, onProgress = (_msg) => {}) {
   if (!source.mirror || env.MODPACK_PLATFORM || env.GENERIC_PACK || env.VERSION_FROM_MODRINTH_PROJECTS) return binds;
   const mc = env.VERSION;
   const spec = installerSpec(env);
-  const vanilla =
-    env.TYPE === 'VANILLA' &&
-    /^(?:1\.(?:1[89]|2\d)|[2-9]\d\.\d+)(?:\.\d+)?$/.test(mc) &&
-    !env.CUSTOM_SERVER &&
-    !env.CUSTOM_JAR_EXEC;
-  if (!vanilla && !spec) return binds;
+  const release = /^(?:1\.(?:1[89]|2\d)|[2-9]\d\.\d+)(?:\.\d+)?$/.test(mc);
+  const vanilla = release && env.TYPE === 'VANILLA' && !env.CUSTOM_SERVER && !env.CUSTOM_JAR_EXEC;
+  const fabric =
+    release &&
+    env.TYPE === 'FABRIC' &&
+    !env.FABRIC_LAUNCHER &&
+    !env.FABRIC_LAUNCHER_URL &&
+    !Object.values(env).some((value) => String(value).includes('fabric.installer.server.gameJar'));
+  if (!vanilla && !spec && !fabric) return binds;
   try {
+    if (fabric) {
+      // Fabric's unattended ServerLauncher looks here before it contacts Mojang.
+      // Keep its own bootstrap, library resolver and loader-version handling.
+      const root = dataPath('servers', server.id);
+      const target = '.fabric/server/' + mc + '-server.jar';
+      try {
+        await fs.access(safeJoin(root, target));
+        return binds;
+      } catch (err) {
+        if (err.code !== 'ENOENT') throw err;
+      }
+      onProgress('Preparing Minecraft server…');
+      await seed(root, target, await minecraftJar(mc, source));
+      return binds;
+    }
     if (vanilla) {
       onProgress('Preparing Minecraft server…');
       const jar = await minecraftJar(mc, source);

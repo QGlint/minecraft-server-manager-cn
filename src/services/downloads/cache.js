@@ -18,8 +18,10 @@ function cacheDir() {
 }
 
 async function valid(file, digest) {
+  const algorithm = { 40: 'sha1', 64: 'sha256', 128: 'sha512' }[digest.length];
+  if (!algorithm) return false;
   try {
-    const hash = createHash(digest.length === 40 ? 'sha1' : 'sha256');
+    const hash = createHash(algorithm);
     for await (const chunk of fs.createReadStream(file)) hash.update(chunk);
     return hash.digest('hex') === digest;
   } catch (err) {

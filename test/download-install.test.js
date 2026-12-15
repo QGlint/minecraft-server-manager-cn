@@ -37,11 +37,12 @@ test('prefetch accepts only matching repository paths and checksums, once', () =
       lib('test/abc.jar', 'https://untrusted.example/'),
       lib('x/z.jar', 'https://libraries.minecraft.net/', 'bad'),
       lib('a/b.jar', 'https://maven.neoforged.net/releases/'),
+      lib('org/example/pkg-1.jar', 'https://repo.maven.apache.org/maven2/'),
     ],
   };
   assert.deepEqual(
     libraries(profile, profile).map((item) => item.mirrorPath),
-    ['/libraries/com/example/a.jar', '/maven/a/b.jar']
+    ['/libraries/com/example/a.jar', '/maven/a/b.jar', '/maven/org/example/pkg-1.jar']
   );
 });
 
@@ -62,4 +63,37 @@ test('official mode leaves all installer paths and the vanilla type alone', asyn
   const env = { TYPE: 'VANILLA', VERSION: '26.4' };
   assert.deepEqual(await prepare({}, env), []);
   assert.equal(env.TYPE, 'VANILLA');
+});
+
+test('Fabric caches only the versioned game jar and leaves custom launchers alone', async (t) => {
+  const settings = require('../src/services/settings');
+  const db = require('../src/db');
+  const cache = require('../src/services/downloads/cache');
+  settings.set('downloadSource', { mode: 'bmclapi', base: '' });
+  t.after(() => settings.set('downloadSource', { mode: 'official', base: '' }));
+  const version = '1.21.11',
+    sha1 = 'c'.repeat(40);
+  const policy = require('../src/services/downloads/sources').policy();
+  const put = (key, value) =>
+    db.run(
+      "INSERT OR REPLACE INTO api_cache(key,value_json,fetched_at) VALUES(?,?,datetime('now'))",
+      key,
+      JSON.stringify(value)
+    );
+  put('mojang-version-manifest' + policy.suffix, { versions: [{ id: version, sha1 }] });
+  put('minecraft-server:' + sha1, { url: 'https://piston-data.mojang.com/v1/objects/' + sha1 + '/server.jar', sha1 });
+  const file = dataPath('game.jar');
+  fs.writeFileSync(file, 'verified');
+  const mock = t.mock.method(cache, 'artifact', async () => file);
+  const env = { TYPE: 'FABRIC', VERSION: version };
+  await prepare({ id: 'other' }, { ...env, FABRIC_LAUNCHER_URL: 'https://example.com/test.jar' });
+  await prepare({ id: 'other' }, { ...env, VERSION: 'LATEST' });
+  await prepare({ id: 'fabric' }, env);
+  await prepare({ id: 'fabric' }, env);
+  assert.equal(mock.mock.callCount(), 1);
+  assert.equal(
+    fs.readFileSync(dataPath('servers', 'fabric', '.fabric', 'server', version + '-server.jar'), 'utf8'),
+    'verified'
+  );
+  assert.deepEqual(env, { TYPE: 'FABRIC', VERSION: version });
 });
