@@ -515,6 +515,9 @@ function init() {
           return data.taskId;
         },
       });
+      if (result.skipped?.length) {
+        toast(message('Skipped client-only mods: {mods}', { mods: result.skipped.join(', ') }));
+      }
       if (result.failed && result.failed.length) {
         toast(
           `${name} created. ${result.installed} of ${result.total} mods installed. These failed: ${result.failed.join(', ')}.`,
@@ -525,7 +528,7 @@ function init() {
         );
       } else {
         toast(
-          `${name} created${result.total ? `. ${result.total} mod${result.total === 1 ? '' : 's'} installed` : ''}. Starting up now.`
+          `${name} created${result.total ? `. ${result.installed} mod${result.installed === 1 ? '' : 's'} installed` : ''}. Starting up now.`
         );
       }
       location.href = `/servers/${result.serverId}`;

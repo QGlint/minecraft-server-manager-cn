@@ -15,6 +15,10 @@ while true; do
   sleep 1
 done
 exec 3<&-
+if [[ -s /msm/client-files ]]; then
+  # Let the helper handle force-includes and existing user exclusions.
+  export MODRINTH_EXCLUDE_FILES="${MODRINTH_EXCLUDE_FILES:+${MODRINTH_EXCLUDE_FILES},}$(</msm/client-files)"
+fi
 if [[ -f /msm/server.jar ]]; then
   export TYPE=CUSTOM FAMILY=VANILLA CUSTOM_SERVER=/msm/server.jar
 fi

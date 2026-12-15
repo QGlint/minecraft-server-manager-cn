@@ -251,30 +251,37 @@ async function resolveMrpackEntries(files) {
   } catch {
     /* Modrinth unreachable - entries still install from their embedded URLs */
   }
-  const items = modFiles.map((f) => {
-    const fileName = path.basename(f.path);
-    const v = (f.sha1 && byHash[f.sha1]) || null;
-    const p = v ? projects[v.project_id] || {} : {};
-    return {
-      // fileId doubles as the selection key, like the CF branch's numeric one.
-      fileId: f.path,
-      path: f.path,
-      fileName,
-      name: p.title || (v && v.name) || fileName,
-      version: (v && v.version_number) || null,
-      projectId: (v && v.project_id) || null,
-      versionId: (v && v.id) || null,
-      slug: p.slug || null,
-      iconUrl: p.icon_url || null,
-      resolved: true,
-      downloadable: true,
-      downloadUrl: f.url,
-      hashes: { sha1: f.sha1 || undefined, sha512: f.sha512 || undefined },
-      mcVersions: (v && v.game_versions) || [],
-      loaders: (v && v.loaders) || [],
-      url: p.slug ? `https://modrinth.com/mod/${p.slug}` : null,
-    };
-  });
+  const items = modFiles
+    .filter((f) => {
+      const project = f.sha1 && projects[byHash[f.sha1]?.project_id];
+      if (project?.server_side !== 'unsupported') return true;
+      clientOnly.push(f);
+      return false;
+    })
+    .map((f) => {
+      const fileName = path.basename(f.path);
+      const v = (f.sha1 && byHash[f.sha1]) || null;
+      const p = v ? projects[v.project_id] || {} : {};
+      return {
+        // fileId doubles as the selection key, like the CF branch's numeric one.
+        fileId: f.path,
+        path: f.path,
+        fileName,
+        name: p.title || (v && v.name) || fileName,
+        version: (v && v.version_number) || null,
+        projectId: (v && v.project_id) || null,
+        versionId: (v && v.id) || null,
+        slug: p.slug || null,
+        iconUrl: p.icon_url || null,
+        resolved: true,
+        downloadable: true,
+        downloadUrl: f.url,
+        hashes: { sha1: f.sha1 || undefined, sha512: f.sha512 || undefined },
+        mcVersions: (v && v.game_versions) || [],
+        loaders: (v && v.loaders) || [],
+        url: p.slug ? `https://modrinth.com/mod/${p.slug}` : null,
+      };
+    });
   return { items, clientOnly, nonMod };
 }
 

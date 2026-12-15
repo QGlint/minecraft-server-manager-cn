@@ -1,4 +1,5 @@
 {
+  "Skipped client-only mods: {mods}": "已跳过仅客户端可用的模组 {mods}",
   "% core capacity": "% 核心容量",
   "% used": "% 已用",
   "&hellip;": "…",

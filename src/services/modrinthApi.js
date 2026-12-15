@@ -137,6 +137,7 @@ async function resolveUrl(input) {
     title: project.title,
     iconUrl: project.icon_url || null,
     projectType: project.project_type,
+    serverSide: project.server_side,
     urlKind,
     versionId,
   };
@@ -182,7 +183,20 @@ async function getProjectsBulk(ids) {
   return out;
 }
 
+async function getVersionsBulk(ids) {
+  const out = [];
+  for (let i = 0; i < ids.length; i += BULK_CHUNK) {
+    const versions = await mrFetch('/versions', {
+      search: { ids: JSON.stringify(ids.slice(i, i + BULK_CHUNK)) },
+      ttlMs: 60 * 60 * 1000,
+    });
+    out.push(...versions);
+  }
+  return out;
+}
+
 module.exports = {
+  getVersionsBulk,
   search,
   getProject,
   getVersions,

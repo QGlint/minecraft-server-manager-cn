@@ -225,6 +225,24 @@ test('importForServer installs with hash verification meta and applies overrides
   }
 });
 
+test('mrpack skips a project marked client-only even when the index says required', async () => {
+  const zip = await packZip();
+  stubRegistries({
+    ...MODRINTH_HANDLERS,
+    'api.modrinth.com/v2/projects': () => [{ id: 'AANobbMI', server_side: 'unsupported' }],
+  });
+  try {
+    const preview = await contentZip.previewForServer(app.seedServer('srv_mrclient'), zip);
+    assert.deepEqual(
+      preview.items.map((f) => f.fileName),
+      ['custom-thing.jar']
+    );
+    assert.ok(preview.warnings.some((w) => /2 client-only/.test(w)));
+  } finally {
+    unstub();
+  }
+});
+
 test('teardown', async () => {
   await app.stop();
 });

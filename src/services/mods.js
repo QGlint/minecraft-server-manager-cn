@@ -506,7 +506,11 @@ function pickDownloadFile(version, kind) {
  * or CurseForge URL. Downloads into the library, links into the server dir,
  * and records an overlay row. onProgress passes through to the download.
  */
-async function installFromUrl(serverId, input, { actor = 'system', kind, onProgress, ignoreVersion = false } = {}) {
+async function installFromUrl(
+  serverId,
+  input,
+  { actor = 'system', kind, onProgress, ignoreVersion = false, skipClientOnly = false } = {}
+) {
   const server = serversService.getServer(serverId);
   if (!server) throw httpError(404, 'Server not found');
   let targetKind = kind || contentKindOf(server);
@@ -539,6 +543,7 @@ async function installFromUrl(serverId, input, { actor = 'system', kind, onProgr
 
   if (source.kind === 'modrinth') {
     const resolved = await modrinth.resolveUrl(source.ref);
+    if (skipClientOnly && resolved.serverSide === 'unsupported') return { skipped: 'client-only' };
     // Datapacks/resourcepacks aren't loader-specific, and search already sends
     // kind explicitly - this only fires for "Add by URL"/slug installs where
     // the caller couldn't have known the project type in advance.

@@ -3143,6 +3143,7 @@ router.post(
       );
       // Install mods BEFORE first boot so a loader server starts with them present.
       const failed = [];
+      const skipped = [];
       for (let i = 0; i < input.mods.length; i += 1) {
         const m = input.mods[i];
         // With a versionId the build is pinned; without one (the solver path)
@@ -3166,7 +3167,8 @@ router.post(
           : base;
         t.step(`Installing mod ${i + 1}/${input.mods.length}: ${m.ref}…`);
         try {
-          await mods.installFromUrl(server.id, url, { actor });
+          const result = await mods.installFromUrl(server.id, url, { actor, skipClientOnly: true });
+          if (result?.skipped === 'client-only') skipped.push(m.ref);
         } catch (err) {
           failed.push(`${m.ref} (${err.message})`);
           logger.warn('A mod failed to install during create-from-mods.', {
@@ -3182,7 +3184,8 @@ router.post(
       return {
         serverId: server.id,
         name: server.display_name,
-        installed: input.mods.length - failed.length,
+        installed: input.mods.length - failed.length - skipped.length,
+        skipped,
         total: input.mods.length,
         failed,
       };

@@ -8,6 +8,7 @@ const { dataPath, safeJoin } = require('../../storage/pathGuard');
 const { toHostPath } = require('../../docker/hostPath');
 const sources = require('./sources');
 const install = require('./install');
+const modrinth = require('./modrinth');
 const auth = require('../gameAuth');
 const logger = require('../../logger')('download-boot');
 const LABEL = 'msm.downloads';
@@ -20,12 +21,15 @@ function plan(server, env) {
     env.FETCH_RESPONSE_TIMEOUT ??= 'PT120S';
     env.FETCH_TLS_HANDSHAKE_TIMEOUT ??= 'PT45S';
   }
-  if (!agent && !(regional && (['VANILLA', 'FABRIC', 'MODRINTH'].includes(env.TYPE) || install.installerSpec(env))))
+  if (
+    !agent &&
+    !modrinth.pinnedPack(env) &&
+    !(regional && (['VANILLA', 'FABRIC', 'MODRINTH'].includes(env.TYPE) || install.installerSpec(env)))
+  )
     return null;
   const dir = stage(server.id);
   fs.mkdirSync(dir, { recursive: true });
-  fs.copyFileSync(path.join(__dirname, 'start.sh'), safeJoin(dir, 'start.sh'));
-  fs.writeFileSync(safeJoin(dir, 'progress'), '');
+  reset(server.id);
   return { bind: toHostPath(dir) + ':/msm:ro', label: agent ? 'agent' : 'game' };
 }
 
@@ -43,7 +47,10 @@ function clean(id) {
 function reset(id) {
   cancel(id);
   const dir = stage(id);
-  for (const name of ['ready', 'failed', 'installer.jar', 'server.jar', 'authlib-injector.jar'])
+  // Existing managed containers keep their bind across panel upgrades.
+  // Refresh the launcher only while stopped so their next boot uses new rules.
+  fs.copyFileSync(path.join(__dirname, 'start.sh'), safeJoin(dir, 'start.sh'));
+  for (const name of ['ready', 'failed', 'client-files', 'installer.jar', 'server.jar', 'authlib-injector.jar'])
     fs.rmSync(safeJoin(dir, name), { force: true });
   fs.writeFileSync(safeJoin(dir, 'progress'), '');
 }
@@ -78,6 +85,20 @@ async function run(id, config) {
     await sources.tracking.run({ log, current }, async () => {
       const files = label === 'agent' ? [await auth.agentFile()] : [];
       if (!current()) return;
+      if (modrinth.pinnedPack(env)) {
+        log('Checking Modrinth server compatibility');
+        const excluded = await modrinth.clientFiles(env).catch(() => {
+          log('Modrinth metadata unavailable. Using pack rules.');
+          return [];
+        });
+        if (!current()) return;
+        const dest = safeJoin(dir, 'client-files');
+        fs.rmSync(dest, { force: true });
+        if (excluded.length) {
+          fs.writeFileSync(dest, excluded.join(','));
+          log('Client-only files identified: ' + excluded.length + '. Force-includes take precedence.');
+        }
+      }
       files.push(...(await install.prepare({ id }, env, log)));
       if (!current()) return;
       for (const { file, containerPath } of files) {

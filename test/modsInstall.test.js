@@ -276,6 +276,18 @@ test("installFromUrl with ignoreVersion still prefers a build for the server's o
   }
 });
 
+test('wizard skips client-only Modrinth mods without selecting a server build', async () => {
+  const sid = app.seedServer('srv_clientmod');
+  stubModrinth(() => ({ ...PROJECT, server_side: 'unsupported' }));
+  try {
+    assert.deepEqual(await mods.installFromUrl(sid, 'https://modrinth.com/mod/chunky', { skipClientOnly: true }), {
+      skipped: 'client-only',
+    });
+  } finally {
+    unstub();
+  }
+});
+
 test('teardown', async () => {
   await app.stop();
 });
