@@ -113,7 +113,7 @@ by host path).
 ### 🐳 Option 1: Docker (Linux hosts, Portainer, Dockge, compose)
 
 The release workflow targets this multi-arch image (amd64 + arm64) on GHCR:
-`ghcr.io/qglint/minecraft-server-manager-cn:latest` (or pin a version tag, e.g. `:v0.15.1`).
+`ghcr.io/qglint/minecraft-server-manager-cn:latest` (or pin a version tag, e.g. `:v0.15.2`).
 
 On a fresh Linux server, the installer does the whole thing: installs Docker if it's missing, writes
 `/opt/msm`, starts the panel, and waits until it answers.
@@ -124,7 +124,7 @@ curl -fsSL https://raw.githubusercontent.com/QGlint/minecraft-server-manager-cn/
 
 Run it again any time to upgrade; it keeps your data, your `.env`, and any edits you made to the
 compose file. `--help` lists the rest: `--dir`, `--port`, `--bind 127.0.0.1` for a reverse-proxy
-setup, `--tag v0.15.1` to pin a version, and `--uninstall`.
+setup, `--tag v0.15.2` to pin a version, and `--uninstall`.
 
 Prefer to drive it yourself, or using Portainer/Dockge? Grab the
 [docker-compose.yml](docker-compose.yml) from the repo root, set **one** variable, and start:

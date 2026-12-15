@@ -9,10 +9,10 @@
 在装有 Docker 和 Compose 的 Linux 主机上运行以下命令安装固定版本。默认目录为 `/opt/msm`，监听 `0.0.0.0:25564`。请限制访问范围。只允许本机连接时，把最后的 `sudo bash` 改为 `sudo bash -s -- --bind 127.0.0.1`。
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/QGlint/minecraft-server-manager-cn/v0.15.1/deploy/install.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/QGlint/minecraft-server-manager-cn/v0.15.2/deploy/install.sh | sudo bash
 ```
 
-脚本先拉取 `ghcr.io/qglint/minecraft-server-manager-cn:v0.15.1`。拉取失败时，依次尝试本机同标签镜像、校验 SHA-256 的对应架构发布包、从 GitHub 下载同一标签源码压缩包并用 Docker 构建。最后一步需要能访问 codeload、Node 基础镜像和 npm 仓库，无需 Git。若不希望本机构建，可在执行脚本时设置 `MSM_ALLOW_BUILD=0`。游戏容器仍然使用 itzg 镜像。SELinux 强制模式下脚本生成的 Compose 会对面板容器使用 `label=disable`，请只安装可信版本。
+脚本先拉取 `ghcr.io/qglint/minecraft-server-manager-cn:v0.15.2`。拉取失败时，依次尝试本机同标签镜像、校验 SHA-256 的对应架构发布包、从 GitHub 下载同一标签源码压缩包并用 Docker 构建。最后一步需要能访问 codeload、Node 基础镜像和 npm 仓库，无需 Git。若不希望本机构建，可在执行脚本时设置 `MSM_ALLOW_BUILD=0`。游戏容器仍然使用 itzg 镜像。SELinux 强制模式下脚本生成的 Compose 会对面板容器使用 `label=disable`，请只安装可信版本。
 
 ### 手动使用 Compose
 

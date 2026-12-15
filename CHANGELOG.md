@@ -7,6 +7,11 @@ its own dated entry.
 
 ## [Unreleased]
 
+## [0.15.2] - 2026-12-15
+
+- Reduced the installer source download by excluding screenshots and the separate website from release archives.
+- Bounded slow transfers and used HTTP/1.1 for codeload to handle HTTP/2 resets.
+
 ## [0.15.1] - 2026-12-15
 
 - Added regional download caching, verified resumable downloads and Modrinth pack handling for Forge, NeoForge and Fabric.

@@ -16,8 +16,8 @@
 
 set -euo pipefail
 
-INSTALL_SH_VERSION='1.1.0'
-CN_TAG='v0.15.1'
+INSTALL_SH_VERSION='1.1.1'
+CN_TAG='v0.15.2'
 CN_IMAGE='ghcr.io/qglint/minecraft-server-manager-cn'
 
 # ---------------------------------------------------------------------------
@@ -373,7 +373,7 @@ release_fallback() (
   url="https://github.com/QGlint/minecraft-server-manager-cn/releases/download/$CN_TAG"
   if curl -fsSL --connect-timeout 10 --max-time 45 "$url/$filename.sha256" -o checksum; then
     step "Fetching the $1 release archive."
-    curl -fsSL --retry 2 "$url/$filename" -o "$filename" || exit 1
+    curl -fsSL --retry 2 --connect-timeout 15 --max-time 1800 --speed-limit 2048 --speed-time 30 "$url/$filename" -o "$filename" || exit 1
     [[ "$(cat checksum)" =~ ^[a-f0-9]{64}$ ]] || exit 1
     printf '%s  %s\n' "$(cat checksum)" "$filename" | sha256sum -c - || exit 1
     $SUDO docker image load -i "$filename" || exit 1
@@ -382,7 +382,7 @@ release_fallback() (
   fi
   [ "${MSM_ALLOW_BUILD:-1}" = 1 ] || exit 1
   warn "No published image available. Building the $CN_TAG archive locally with Docker."
-  curl -fsSL --retry 2 --connect-timeout 15 "https://codeload.github.com/QGlint/minecraft-server-manager-cn/tar.gz/refs/tags/$CN_TAG" -o source.tar.gz || exit 1
+  curl -fsSL --http1.1 --retry 1 --connect-timeout 15 --max-time 240 --speed-limit 2048 --speed-time 30 "https://codeload.github.com/QGlint/minecraft-server-manager-cn/tar.gz/refs/tags/$CN_TAG" -o source.tar.gz || exit 1
   mkdir src || exit 1
   tar --no-same-owner -xzf source.tar.gz --strip-components=1 -C src || exit 1
   $SUDO docker build --build-arg "NODE_IMAGE=${NODE_IMAGE:-node:24-alpine}" \
