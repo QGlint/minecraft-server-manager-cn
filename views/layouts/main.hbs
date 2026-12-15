@@ -1,9 +1,10 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="{{uiLang}}" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{{title}} · Minecraft Server Manager</title>
+  {{#if chinese}}<script src="/locales/zh-CN.js"></script>{{/if}}
+  <title>{{t title}} · Minecraft Server Manager</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   {{! "Add to Home Screen" on iOS/Android - manifest.json covers Android/Chrome;
       iOS ignores the manifest's icons entirely and needs its own apple-touch-icon

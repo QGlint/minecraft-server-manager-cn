@@ -1,3 +1,4 @@
+import { t } from './i18n.js';
 // Confirmation dialogs built on the modal core.
 //
 // confirmDialog({ title, message, detail, confirmLabel, danger, requireText })
@@ -30,13 +31,13 @@ export function confirmDialog({
     content.className = 'space-y-3 text-sm';
     if (message) {
       const p = document.createElement('p');
-      p.textContent = message;
+      p.textContent = t(message);
       content.appendChild(p);
     }
     if (detail) {
       const d = document.createElement('div');
       d.className = 'rounded-md border border-line bg-raised p-2.5 text-xs text-ink-soft';
-      d.textContent = detail;
+      d.textContent = t(detail);
       content.appendChild(d);
     }
 
@@ -46,14 +47,14 @@ export function confirmDialog({
       const wrap = document.createElement('div');
       const label = document.createElement('label');
       label.className = 'label';
-      label.innerHTML = `Type <b class="font-mono">${escapeHtml(requireText)}</b> to confirm`;
+      label.innerHTML = `${t('Type to confirm')} <b class="font-mono">${escapeHtml(requireText)}</b>`;
       input = document.createElement('input');
       input.className = 'input font-mono';
       input.autocomplete = 'off';
       input.spellcheck = false;
       mismatch = document.createElement('p');
       mismatch.className = 'mt-1 hidden text-xs text-danger';
-      mismatch.textContent = "That name doesn't match.";
+      mismatch.textContent = t("That name doesn't match.");
       wrap.append(label, input, mismatch);
       content.appendChild(wrap);
     }

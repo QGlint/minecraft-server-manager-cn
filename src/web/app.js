@@ -6,6 +6,7 @@ const express = require('express');
 const { engine, create: createHandlebars } = require('express-handlebars');
 
 const config = require('../config');
+const i18n = require('../i18n');
 const settings = require('../services/settings');
 const routes = require('./routes');
 const { icon } = require('./icons');
@@ -142,14 +143,21 @@ function createApp() {
 
   app.use(require('./middleware/securityHeaders').securityHeaders);
 
-  app.engine(
-    'hbs',
-    engine({
+  function makeEngine(language) {
+    const handlebars = Handlebars.create();
+    if (language === 'zh-CN') {
+      const compile = handlebars.compile.bind(handlebars);
+      handlebars.compile = (source, options) =>
+        compile(i18n.localizeTemplate(source, HbsUtils.escapeExpression), options);
+    }
+    return engine({
+      handlebars,
       extname: '.hbs',
       defaultLayout: 'main',
       layoutsDir: path.join(config.root, 'views', 'layouts'),
       partialsDir: path.join(config.root, 'views', 'partials'),
       helpers: {
+        t: (value) => i18n.translate(value, language),
         icon,
         markdown,
         eq: (a, b) => a === b,
@@ -166,7 +174,7 @@ function createApp() {
         avatarSrc,
         bytes: formatBytes,
         pct: (used, total) => (total ? Math.min(100, Math.round((used / total) * 100)) : 0),
-        statusLabel: (s) => (STATUS_META[s] || STATUS_META.stopped).label,
+        statusLabel: (s) => i18n.translate((STATUS_META[s] || STATUS_META.stopped).label, language),
         statusDot: (s) => STATUS_DOT[(STATUS_META[s] || STATUS_META.stopped).color],
         statusPulse: (s) => (STATUS_META[s] || STATUS_META.stopped).pulse,
         // Status *text* goes through the theme-aware semantic tokens (the raw
@@ -207,7 +215,12 @@ function createApp() {
         // attributes and zero defaults - this helper exists for those tests.
         isDefined: (v) => v !== undefined && v !== null && v !== '',
       },
-    })
+    });
+  }
+  const english = makeEngine('en');
+  const chinese = makeEngine('zh-CN');
+  app.engine('hbs', (file, options, callback) =>
+    (options['uiLang'] === 'zh-CN' ? chinese : english)(file, options, callback)
   );
   app.set('view engine', 'hbs');
   app.set('views', path.join(config.root, 'views'));
@@ -326,6 +339,9 @@ function createApp() {
       secure: config.cookieSecure,
     },
   });
+  const messages = 'window.MSM_MESSAGES=' + jsonText(require('../i18n/zh-CN.json')) + ';';
+  app.get('/locales/zh-CN.js', (req, res) => res.type('application/javascript').send(messages));
+  app.use(i18n.middleware);
   app.use(sessionMiddleware);
   app.set('sessionMiddleware', sessionMiddleware);
   app.use(originGuard);

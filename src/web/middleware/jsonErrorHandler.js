@@ -1,5 +1,6 @@
 'use strict';
 
+const { translate } = require('../../i18n');
 const { z } = require('zod');
 const multer = require('multer');
 const getLogger = require('../../logger');
@@ -40,17 +41,20 @@ function makeJsonErrorHandler(tag, { fileTooLarge = 'File too large' } = {}) {
   const log = getLogger(tag);
   // Express recognizes an error handler by its 4-arg signature (next unused).
   return function jsonErrorHandler(err, req, res, next) {
+    const message = (text) => translate(text, res.locals?.uiLang);
     const reqMeta = () => ({ method: req.method, path: req.originalUrl.split('?')[0] });
     if (err instanceof z.ZodError) {
       log.debug('Rejected a request with invalid input.', {
         ...reqMeta(),
         issues: err.issues.map((i) => i.message),
       });
-      return res.status(400).json({ ok: false, error: err.issues.map((i) => i.message).join('; ') });
+      return res.status(400).json({ ok: false, error: err.issues.map((i) => message(i.message)).join('; ') });
     }
     if (err instanceof multer.MulterError) {
       log.debug('Rejected an upload.', { ...reqMeta(), code: err.code });
-      return res.status(400).json({ ok: false, error: err.code === 'LIMIT_FILE_SIZE' ? fileTooLarge : err.message });
+      return res
+        .status(400)
+        .json({ ok: false, error: message(err.code === 'LIMIT_FILE_SIZE' ? fileTooLarge : err.message) });
     }
     const status = err.status || err.statusCode || 500;
     if (status >= 500) {
@@ -77,12 +81,12 @@ function makeJsonErrorHandler(tag, { fileTooLarge = 'File too large' } = {}) {
     // than parse the wording. An allow-list: system codes (ENOENT, ...) never pass.
     const code = status < 500 && CLIENT_CODES.has(err.code) ? err.code : undefined;
     const friendly = friendlyError(err);
-    if (friendly) return res.status(status).json({ ok: false, error: friendly, code });
+    if (friendly) return res.status(status).json({ ok: false, error: message(friendly), code });
     if (status >= 500)
       return res
         .status(status)
-        .json({ ok: false, error: 'Something went wrong on the server. Check the panel logs for details.' });
-    return res.status(status).json({ ok: false, error: err.message || 'Unexpected error', code });
+        .json({ ok: false, error: message('Something went wrong on the server. Check the panel logs for details.') });
+    return res.status(status).json({ ok: false, error: message(err.message || 'Unexpected error'), code });
   };
 }
 

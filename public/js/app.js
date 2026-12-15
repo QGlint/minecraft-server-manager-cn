@@ -19,6 +19,12 @@ import './lib/avatar.js';
 // Expose for inline handlers and future page scripts.
 window.CD = { toast, openModal, confirmDialog, setBusy, withBusy };
 
+document.querySelector('[data-language]')?.addEventListener('change', (event) => {
+  const lang = event.target.value;
+  document.cookie = 'msm-language=' + lang + '; Path=/; SameSite=Lax; Max-Age=' + (lang === 'auto' ? 0 : 31536000);
+  location.reload();
+});
+
 // ---- Custom selects everywhere ----
 enhanceAll();
 

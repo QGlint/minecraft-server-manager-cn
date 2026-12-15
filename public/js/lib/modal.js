@@ -1,3 +1,4 @@
+import { t } from './i18n.js';
 // Modal core. Every dialog in the panel goes through this: consistent styling,
 // backdrop, ESC/backdrop close, focus trap, scroll lock, stacking.
 //
@@ -43,7 +44,7 @@ export function openModal({ title = '', content = '', actions = [], size = 'md',
       </button>
     </div>
     <div data-modal-body class="min-h-0 flex-1 overflow-y-auto p-5"></div>`;
-  panel.querySelector('h3').textContent = title;
+  panel.querySelector('h3').textContent = t(title);
 
   const body = panel.querySelector('[data-modal-body]');
   if (typeof content === 'string') body.innerHTML = content;
@@ -60,7 +61,7 @@ export function openModal({ title = '', content = '', actions = [], size = 'md',
       const btn = document.createElement('button');
       const kinds = { primary: 'btn btn-primary', danger: 'btn btn-danger', ghost: 'btn btn-ghost', default: 'btn' };
       btn.className = kinds[action.kind] || kinds.default;
-      btn.textContent = action.label;
+      btn.textContent = t(action.label);
       btn.addEventListener('click', async () => {
         if (!action.onClick) return close();
         // Async work in flight: spinner on the clicked button, siblings

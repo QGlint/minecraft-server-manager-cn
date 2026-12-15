@@ -62,7 +62,7 @@
       <a href="{{href}}"
          class="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-medium transition
            {{#if active}}border-grass-500 text-ink{{else}}border-transparent text-ink-faint hover:text-ink{{/if}}">
-        {{{icon icon 'size-4'}}} {{label}}
+        {{{icon icon 'size-4'}}} {{t label}}
         {{#if badge}}<span class="badge badge-danger">{{badge}}</span>{{/if}}
       </a>
     {{/each}}
@@ -72,7 +72,7 @@
     <div class="flex flex-nowrap items-center gap-1 overflow-x-auto border-t border-line bg-inset/40 px-3 py-1.5">
       {{#each nav.sub}}
         <a href="{{href}}" class="subtab shrink-0 {{#if active}}active{{/if}}">
-          {{label}}{{#if badge}} <span class="badge badge-danger">{{badge}}</span>{{/if}}
+          {{t label}}{{#if badge}} <span class="badge badge-danger">{{badge}}</span>{{/if}}
         </a>
       {{/each}}
     </div>

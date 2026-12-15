@@ -1,3 +1,4 @@
+import { t } from './i18n.js';
 // Button loading states. Every click that kicks off an async request must
 // show pending feedback ON the control itself - a spinner (plus optional
 // label swap) and a disabled state - so the UI never soft-freezes.
@@ -30,7 +31,7 @@ export function setBusy(el, label) {
   if (w) el.style.minWidth = `${w}px`;
   el.disabled = true;
   el.setAttribute('aria-busy', 'true');
-  el.innerHTML = label ? `${SPINNER}<span>${escapeHtml(label)}</span>` : SPINNER;
+  el.innerHTML = label ? `${SPINNER}<span>${escapeHtml(t(label))}</span>` : SPINNER;
   return () => {
     if (!el.isConnected && !prevHtml) return;
     delete el.dataset.busy;

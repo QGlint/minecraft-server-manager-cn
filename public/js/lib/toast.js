@@ -1,3 +1,4 @@
+import { t } from './i18n.js';
 // Toast notifications. One host, stacked, auto-dismiss, screen-reader friendly.
 // Usage: toast('Saved'); toast('Boom', { kind: 'error', timeout: 8000 });
 
@@ -50,7 +51,7 @@ export function toast(message, { kind = 'success', timeout = 4500 } = {}) {
     <button class="icon-btn -my-1.5 -mr-1.5" aria-label="Dismiss">
       <svg class="icon size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
     </button>`;
-  el.querySelector('span').textContent = message;
+  el.querySelector('span').textContent = t(message);
 
   let timer;
   const dismiss = () => {

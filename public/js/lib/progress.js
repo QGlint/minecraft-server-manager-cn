@@ -5,6 +5,7 @@
 // object {taskId}. Resolves with the task's result, rejects on failure.
 
 import { openModal } from './modal.js';
+import { t as translate } from './i18n.js';
 import { toast } from './toast.js';
 
 export function runTask({ title, start, pollMs = 700 }) {
@@ -76,7 +77,7 @@ export function runTask({ title, start, pollMs = 700 }) {
         // Byte-format only byte-shaped totals; a count-based task (files,
         // chunks…) opts out with unit:'count' and gets plain numbers.
         const val = t.unit === 'count' ? (n) => Number(n).toLocaleString() : fmt;
-        stepEl.textContent = t.step || t.title;
+        stepEl.textContent = translate(t.step || t.title);
         if (t.percent != null) {
           barEl.style.width = `${Math.max(3, t.percent)}%`;
           detailEl.textContent = t.total ? `${val(t.current)} / ${val(t.total)} (${t.percent}%)` : '';

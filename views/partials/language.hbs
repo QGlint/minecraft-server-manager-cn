@@ -1,0 +1,5 @@
+<select data-native data-language class="rounded-md border border-line bg-surface px-2 py-1 text-xs text-ink" aria-label="Language" autocomplete="off">
+  <option value="auto" {{#if (eq languagePreference 'auto')}}selected{{/if}}>Automatic</option>
+  <option value="zh-CN" lang="zh-CN" {{#if (eq languagePreference 'zh-CN')}}selected{{/if}}>{{languageName}}</option>
+  <option value="en" lang="en" {{#if (eq languagePreference 'en')}}selected{{/if}}>English</option>
+</select>

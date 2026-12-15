@@ -2,8 +2,9 @@
   <button id="sidebar-toggle" class="btn btn-ghost btn-sm lg:hidden" aria-label="Toggle navigation">{{{icon 'menu' 'size-4'}}}</button>
   {{! min-w-0: a flex child won't shrink below its intrinsic width, so without
       it `truncate` never engages and a long title pushes the actions off-screen. }}
-  <h1 class="min-w-0 flex-1 truncate text-lg font-semibold">{{title}}</h1>
+  <h1 class="min-w-0 flex-1 truncate text-lg font-semibold">{{t title}}</h1>
   <div class="ml-auto flex shrink-0 items-center gap-2">
+    {{> language}}
     <div id="task-tray" class="relative hidden">
       <button class="btn btn-ghost btn-sm relative" aria-label="Background tasks" data-tip="Background tasks">
         {{{icon 'loader-circle' 'size-4'}}}

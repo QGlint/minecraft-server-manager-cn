@@ -2,7 +2,7 @@
   <div class="mb-6 flex items-center justify-center gap-2.5">
     {{> brand-lockup}}
   </div>
-  {{#if error}}<div class="notice notice-danger mb-4">{{{icon 'triangle-alert' 'size-4 mt-0.5 shrink-0 text-danger'}}}<div>{{error}}</div></div>{{/if}}
+  {{#if error}}<div class="notice notice-danger mb-4">{{{icon 'triangle-alert' 'size-4 mt-0.5 shrink-0 text-danger'}}}<div>{{t error}}</div></div>{{/if}}
   <form method="post" action="/login" class="space-y-4" data-disable-on-submit>
     <input type="hidden" name="next" value="{{next}}">
     <div>
