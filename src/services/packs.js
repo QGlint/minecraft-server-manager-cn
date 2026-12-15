@@ -62,11 +62,20 @@ async function resolvePack(platform, ref, { versionId = null, mcVersion, include
   }
   if (platform === 'modrinth') {
     const project = await modrinth.resolveUrl(ref);
+    if (project.projectType && project.projectType !== 'modpack')
+      throw httpError(400, 'Select a Modrinth modpack project.');
+    const pin = versionId || project.versionId;
+    if (!pin && /\/version\//.test(ref)) throw httpError(404, 'The requested modpack version was not found.');
     const versions = await modrinth.getVersions(project.projectId, { mcVersion });
-    const version = versionId
-      ? await modrinth.getVersion(versionId)
+    const version = pin
+      ? versions.find((v) => v.id === pin) || (await modrinth.getVersion(pin))
       : versions.find((v) => v.version_type === 'release') || versions[0];
     if (!version) throw httpError(404, `No installable version found for ${project.title}`);
+    if (version.project_id !== project.projectId || (pin && version.id !== pin))
+      throw httpError(400, 'This version does not belong to the selected modpack.');
+    // Modrinth lists full version objects. Keep the chosen one available for
+    // the subsequent boot, including when the single-version API is down.
+    if (versions.includes(version)) modrinth.cacheListedVersion(version);
     return {
       platform,
       projectRef: project.slug,
@@ -205,6 +214,10 @@ const PACK_TUNING_KEYS = {
   modrinth: [
     'MODRINTH_EXCLUDE_FILES',
     'MODRINTH_FORCE_INCLUDE_FILES',
+    'MODRINTH_OVERRIDES_EXCLUSIONS',
+    'MODRINTH_DEFAULT_EXCLUDE_INCLUDES',
+    'MODRINTH_FORCE_MODLOADER_REINSTALL',
+    'MODRINTH_MODPACK_VERSION_TYPE',
     'MODRINTH_IGNORE_MISSING_FILES',
     'MODRINTH_FORCE_SYNCHRONIZE',
     'MODRINTH_PROJECTS',

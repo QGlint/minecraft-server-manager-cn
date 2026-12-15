@@ -108,6 +108,17 @@ function getVersion(versionId) {
   return mrFetch(`/version/${encodeURIComponent(versionId)}`, { ttlMs: 60 * 60 * 1000 });
 }
 
+function cacheListedVersion(version) {
+  if (!/^[a-zA-Z0-9]{8}$/.test(version.id) || !version.files?.length) return;
+  db.run(
+    `INSERT INTO api_cache (key, value_json, fetched_at) VALUES (?, ?, datetime('now'))
+     ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, fetched_at = excluded.fetched_at
+     WHERE api_cache.fetched_at < datetime('now','-10 minutes')`,
+    'modrinth:/v2/version/' + version.id,
+    JSON.stringify(version)
+  );
+}
+
 /**
  * Resolve any Modrinth URL (or slug) to {projectId, slug, versionId?, urlKind?}.
  * Handles /mod|plugin|datapack|resourcepack|modpack/<slug>[/version/<ver>].
@@ -196,6 +207,7 @@ async function getVersionsBulk(ids) {
 }
 
 module.exports = {
+  cacheListedVersion,
   getVersionsBulk,
   search,
   getProject,

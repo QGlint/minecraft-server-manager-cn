@@ -10,6 +10,7 @@ const sources = require('./sources');
 const cache = require('./cache');
 const install = require('./install');
 const { mapped } = require('./platform');
+const packRules = require('./packRules');
 
 function loaderEnv(deps, env) {
   const loaders = ['forge', 'neoforge', 'fabric-loader'].filter((k) => deps?.[k]);
@@ -39,8 +40,13 @@ function publicArtifact(f, url, limit) {
 function active() {
   return sources.tracking.getStore()?.current() !== false;
 }
-async function prepare(id, env, dir, excluded, log) {
-  if (!sources.policy().domestic || env.PROXY || env.MODRINTH_FORCE_MODLOADER_REINSTALL === 'true') return [];
+async function prepare(id, env, dir, exclusions, log) {
+  if (
+    !sources.policy().domestic ||
+    env.PROXY ||
+    /^(?:true|yes|on|1)$/i.test(env.MODRINTH_FORCE_MODLOADER_REINSTALL || env.FORCE_MODLOADER_REINSTALL)
+  )
+    return [];
   const version = await api.getVersion(env.MODRINTH_VERSION);
   const file = api.primaryFile(version);
   if (version.id !== env.MODRINTH_VERSION || !file?.filename?.endsWith('.mrpack') || file.size > 512 * 1024 ** 2)
@@ -76,18 +82,19 @@ async function prepare(id, env, dir, excluded, log) {
     loader,
     files: {},
   };
-  const skipped = new Set(excluded);
-  const manual = (env.MODRINTH_EXCLUDE_FILES || '')
-    .split(/[,\n]/)
-    .map((s) => s.trim().toLowerCase())
-    .filter(Boolean);
+  const [rules, excluded] = await Promise.all([packRules.imageRules(id, env, log), exclusions(index)]);
+  if (!active()) return [];
+  const include = packRules.selector(rules, project.slug, env, excluded);
+  let filtered = 0;
   const work = [];
   let budget = 4 * 1024 ** 3;
   for (const [i, f] of index.files.entries()) {
     if (!f || typeof f.path !== 'string' || !/^(mods|resourcepacks|shaderpacks)\/[^/\\\0]+\.(jar|zip)$/i.test(f.path))
       continue;
-    if (f.env?.server === 'unsupported' || skipped.has(f.path) || manual.some((s) => f.path.toLowerCase().includes(s)))
+    if (!include(f)) {
+      filtered++;
       continue;
+    }
     const limit = f.fileSize;
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 512 * 1024 ** 2 || limit > budget) continue;
     const spec = publicArtifact(f, f.downloads?.[0], limit);
@@ -97,6 +104,7 @@ async function prepare(id, env, dir, excluded, log) {
     budget -= limit;
     work.push({ i, spec: { ...spec, partial: safeJoin(root, f.path + '.download') } });
   }
+  log('Pack files filtered before download: ' + filtered);
   let done = 0,
     failures = 0;
   const total = work.length;

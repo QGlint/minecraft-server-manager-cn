@@ -7,6 +7,11 @@ its own dated entry.
 
 ## [Unreleased]
 
+## [0.15.4] - 2026-12-15
+
+- Apply image and modpack filters before prefetching, honor force-includes and use the verified full pack index when available.
+- Preserve override exclusions on same-pack upgrades, correct missing-file settings, and honor pinned Modrinth version URLs.
+
 ## [0.15.3] - 2026-12-15
 
 - Show live per-server and total download rates, final download hosts after redirects and Docker receive/send rates on Resources.

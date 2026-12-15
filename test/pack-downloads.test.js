@@ -101,7 +101,7 @@ for (const [loader, key, version] of [
       const index = {
         game: 'minecraft',
         dependencies: deps,
-        files: [mod('shared'), mod('gui'), { ...mod('client'), env: { server: 'unsupported' } }],
+        files: [mod('shared'), mod('filtered'), mod('gui'), { ...mod('client'), env: { server: 'unsupported' } }],
       };
       const zip = await jarBuffer({ 'modrinth.index.json': JSON.stringify(index) });
       const dir = dataPath('stage', loader);
@@ -118,7 +118,19 @@ for (const [loader, key, version] of [
       t.mock.method(api, 'getProject', async () => ({ id: '12345678', slug: 'tiny-pack', project_type: 'modpack' }));
       const get = t.mock.method(cache, 'artifact', async (spec) => (spec.url.endsWith('.mrpack') ? archive : file));
       const prepare = t.mock.method(install, 'prepare', async () => []);
-      await packs.prepare('srv_' + loader, env, dir, ['mods/gui.jar'], () => {});
+      t.mock.method(require('../src/services/downloads/packRules'), 'imageRules', async () => ({
+        globalExcludes: ['filtered'],
+      }));
+      await packs.prepare(
+        'srv_' + loader,
+        env,
+        dir,
+        async (manifest) => {
+          assert.deepEqual(manifest.dependencies, deps);
+          return ['mods/gui.jar'];
+        },
+        () => {}
+      );
       assert.equal(get.mock.callCount(), 2);
       assert.equal(prepare.mock.calls[0].arguments[1].TYPE, loader.toUpperCase());
       assert.equal(
@@ -132,3 +144,37 @@ for (const [loader, key, version] of [
     }
   );
 }
+
+test('prefetch respects native image, pack and manual rules with force-includes first', async (t) => {
+  const { selector, imageRules } = require('../src/services/downloads/packRules');
+  const native = {
+    globalExcludes: ['FancyMenu', '/(^|/)figura-/'],
+    globalForceIncludes: ['/(^|/)s-lib-/'],
+    modpacks: { example: { excludes: ['map'], forceIncludes: ['keep'] } },
+  };
+  const cmd = t.mock.method(require('../src/docker/containers'), 'execCaptureChecked', async (id, args) => {
+    assert.equal(id, 'srv_rules');
+    assert.deepEqual(args, ['head', '-c', '262145', '/image/modrinth-exclude-include.json']);
+    return { exitCode: 0, stdout: JSON.stringify(native) };
+  });
+  const env = { MODRINTH_EXCLUDE_FILES: 'render # client only, old', MODRINTH_FORCE_INCLUDE_FILES: 'required' };
+  const rules = await imageRules('srv_rules', env, () => {});
+  assert.deepEqual(
+    await imageRules('srv_rules', { MODRINTH_DEFAULT_EXCLUDE_INCLUDES: '/data/custom.json' }, () => {}),
+    {}
+  );
+  assert.equal(cmd.mock.callCount(), 1);
+  const include = selector(rules, 'example', env, ['mods/required.jar', 'mods/client.jar']);
+  for (const path of [
+    'mods/fancymenu.jar',
+    'mods/figura-1.jar',
+    'mods/xaerosMAP.jar',
+    'mods/render.jar',
+    'mods/client.jar',
+  ])
+    assert.equal(include({ path }), false, path);
+  for (const path of ['mods/s-lib-1.jar', 'mods/keep-map.jar', 'mods/required.jar'])
+    assert.equal(include({ path, env: { server: 'unsupported' } }), true, path);
+  assert.equal(include({ path: 'mods/shared.jar' }), true);
+  assert.ok(selector(rules, 'other', {}, [])({ path: 'mods/map.jar' }));
+});

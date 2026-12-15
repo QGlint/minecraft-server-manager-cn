@@ -31,6 +31,8 @@ test('a Modrinth version change keeps disabled pack mods and the other tuning', 
     ...envOf(id),
     MODRINTH_EXCLUDE_FILES: 'sodium\nlithium',
     MODRINTH_FORCE_INCLUDE_FILES: 'iris',
+    MODRINTH_OVERRIDES_EXCLUSIONS: 'mods/gui-*,options.txt',
+    MODRINTH_IGNORE_MISSING_FILES: 'config/*.json',
     MODRINTH_FORCE_SYNCHRONIZE: 'true',
     MODRINTH_PROJECTS: 'chunky',
     VIEW_DISTANCE: '10',
@@ -41,6 +43,8 @@ test('a Modrinth version change keeps disabled pack mods and the other tuning', 
   assert.equal(env.MODRINTH_VERSION, 'v2');
   assert.equal(env.MODRINTH_EXCLUDE_FILES, 'sodium\nlithium');
   assert.equal(env.MODRINTH_FORCE_INCLUDE_FILES, 'iris');
+  assert.equal(env.MODRINTH_OVERRIDES_EXCLUSIONS, 'mods/gui-*,options.txt');
+  assert.equal(env.MODRINTH_IGNORE_MISSING_FILES, 'config/*.json');
   assert.equal(env.MODRINTH_FORCE_SYNCHRONIZE, 'true');
   assert.equal(env.MODRINTH_PROJECTS, 'chunky');
   assert.equal(env.VIEW_DISTANCE, '10');
@@ -49,12 +53,18 @@ test('a Modrinth version change keeps disabled pack mods and the other tuning', 
 test('switching to a different Modrinth pack drops the old pack tuning', async () => {
   const id = app.seedServer('srv_tunemr2');
   await packs.applyPack(id, modrinth('adrenaserver', 'v1'), { actor: 'test', force: true });
-  setEnv(id, { ...envOf(id), MODRINTH_EXCLUDE_FILES: 'sodium', VIEW_DISTANCE: '10' });
+  setEnv(id, {
+    ...envOf(id),
+    MODRINTH_EXCLUDE_FILES: 'sodium',
+    MODRINTH_OVERRIDES_EXCLUSIONS: 'mods/gui-*',
+    VIEW_DISTANCE: '10',
+  });
 
   await packs.applyPack(id, modrinth('fabulously-optimized', 'f1'), { actor: 'test', force: true });
   const env = envOf(id);
   assert.equal(env.MODRINTH_MODPACK, 'fabulously-optimized');
   assert.equal(env.MODRINTH_EXCLUDE_FILES, undefined);
+  assert.equal(env.MODRINTH_OVERRIDES_EXCLUSIONS, undefined);
   assert.equal(env.VIEW_DISTANCE, '10');
 });
 
@@ -103,4 +113,41 @@ test('a GTNH version change keeps GTNH_DELETE_BACKUPS but never SKIP_GTNH_UPDATE
   assert.equal(env.GTNH_PACK_VERSION, '2.8.4');
   assert.equal(env.GTNH_DELETE_BACKUPS, 'true');
   assert.equal(env.SKIP_GTNH_UPDATE_CHECK, undefined);
+});
+
+test('Modrinth version URLs stay pinned and mismatched projects cannot supply a different pack', async (t) => {
+  const api = require('../src/services/modrinthApi');
+  const project = { projectId: 'abc', slug: 'test', projectType: 'modpack', versionId: 'pin' };
+  const file = { id: 'pin', project_id: 'abc', game_versions: ['1.20.1'], loaders: ['forge'] };
+  t.mock.method(api, 'resolveUrl', async () => project);
+  t.mock.method(api, 'getVersions', async () => [{ ...file, id: 'newer', version_type: 'release' }]);
+  t.mock.method(api, 'getVersion', async () => file);
+  const resolve = () => packs.resolvePack('modrinth', 'https://modrinth.com/modpack/test/version/pin');
+  assert.equal((await resolve()).versionId, 'pin');
+  file.project_id = 'other';
+  await assert.rejects(resolve, /does not belong/);
+  project.versionId = null;
+  await assert.rejects(resolve, /not found/);
+});
+
+test('a selected full Modrinth version is reused at boot without a single-version request', async (t) => {
+  const api = require('../src/services/modrinthApi');
+  const file = {
+    id: 'pack1234',
+    project_id: 'pack5678',
+    game_versions: ['1.20.1'],
+    loaders: ['forge'],
+    files: [{ filename: 'test.mrpack' }],
+  };
+  t.mock.method(api, 'resolveUrl', async () => ({
+    projectId: file.project_id,
+    slug: 'sample',
+    projectType: 'modpack',
+  }));
+  t.mock.method(api, 'getVersions', async () => [file]);
+  t.mock.method(globalThis, 'fetch', async () => {
+    throw Error('Unexpected network request');
+  });
+  const result = await packs.resolvePack('modrinth', 'sample', { versionId: file.id });
+  assert.deepEqual(await api.getVersion(result.versionId), file);
 });

@@ -14,7 +14,7 @@ const VERSIONS = [
   { id: 'v3', version_number: '3.1.0', version_type: 'release', game_versions: ['1.20.1'], loaders: ['fabric'] },
   { id: 'v2', version_number: '3.0.0', version_type: 'beta', game_versions: ['1.20.1'], loaders: ['fabric'] },
   { id: 'v1', version_number: '2.0.0', version_type: 'release', game_versions: ['1.19.2'], loaders: ['fabric'] },
-].map((v) => ({ ...v, date_published: '2026-01-01T00:00:00Z' }));
+].map((v) => ({ ...v, project_id: 'P1', date_published: '2026-01-01T00:00:00Z' }));
 
 function stubModrinth() {
   const real = {

@@ -26,6 +26,10 @@ function indexPaths(bytes) {
   const data = method === 8 ? inflateRawSync(compressed, { maxOutputLength: INDEX_LIMIT }) : compressed;
   if (data.length !== size || crc32(data) !== bytes.readUInt32LE(14)) return null;
   const index = JSON.parse(data.toString('utf8'));
+  return pathsFromIndex(index);
+}
+
+function pathsFromIndex(index) {
   if (index.game !== 'minecraft' || !Array.isArray(index.files) || index.files.length > 2000) return null;
   const entries = [];
   for (const file of index.files) {
@@ -90,17 +94,19 @@ function pinnedPack(env) {
 
 // Some packs declare every entry server-required. Resolve the pack's pinned
 // dependencies in batches. Never exclude a whole project by a fuzzy slug.
-async function clientFiles(env) {
-  const version = await api.getVersion(env.MODRINTH_VERSION);
-  if (version.id !== env.MODRINTH_VERSION) return [];
-  const paths = await packPaths(version).catch(() => null);
-  let result;
-  if (paths) {
-    const projects = await api.getProjectsBulk(paths.map((f) => f.project));
-    result = paths.filter((f) => projects[f.project]?.server_side === 'unsupported').map((f) => f.path);
-  } else {
-    result = await releaseFiles(version);
+async function clientFiles(env, index = null) {
+  let paths = index && pathsFromIndex(index);
+  if (!paths) {
+    const version = await api.getVersion(env.MODRINTH_VERSION);
+    if (version.id !== env.MODRINTH_VERSION) return [];
+    if (!index) paths = await packPaths(version).catch(() => null);
+    if (!paths) return bounded(await releaseFiles(version));
   }
+  const projects = await api.getProjectsBulk(paths.map((f) => f.project));
+  return bounded(paths.filter((f) => projects[f.project]?.server_side === 'unsupported').map((f) => f.path));
+}
+
+function bounded(result) {
   return Buffer.byteLength(result.join(',')) <= 64000 ? result : [];
 }
 

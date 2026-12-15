@@ -9,10 +9,10 @@
 在装有 Docker 和 Compose 的 Linux 主机上运行以下命令安装固定版本。默认目录为 `/opt/msm`，监听 `0.0.0.0:25564`。请限制访问范围。只允许本机连接时，把最后的 `sudo bash` 改为 `sudo bash -s -- --bind 127.0.0.1`。
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/QGlint/minecraft-server-manager-cn/v0.15.3/deploy/install.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/QGlint/minecraft-server-manager-cn/v0.15.4/deploy/install.sh | sudo bash
 ```
 
-脚本先拉取 `ghcr.io/qglint/minecraft-server-manager-cn:v0.15.3`。拉取失败时，依次尝试本机同标签镜像、校验 SHA-256 的对应架构发布包、从 GitHub 下载同一标签源码压缩包并用 Docker 构建。最后一步需要能访问 codeload、Node 基础镜像和 npm 仓库，无需 Git。若不希望本机构建，可在执行脚本时设置 `MSM_ALLOW_BUILD=0`。游戏容器仍然使用 itzg 镜像。SELinux 强制模式下脚本生成的 Compose 会对面板容器使用 `label=disable`，请只安装可信版本。
+脚本先拉取 `ghcr.io/qglint/minecraft-server-manager-cn:v0.15.4`。拉取失败时，依次尝试本机同标签镜像、校验 SHA-256 的对应架构发布包、从 GitHub 下载同一标签源码压缩包并用 Docker 构建。最后一步需要能访问 codeload、Node 基础镜像和 npm 仓库，无需 Git。若不希望本机构建，可在执行脚本时设置 `MSM_ALLOW_BUILD=0`。游戏容器仍然使用 itzg 镜像。SELinux 强制模式下脚本生成的 Compose 会对面板容器使用 `label=disable`，请只安装可信版本。
 
 ### 手动使用 Compose
 
@@ -98,7 +98,7 @@ docker compose -f docker-compose.yml -f compose.selinux.yml up -d
 
 如需使用预下载，请同时选定 Minecraft 和加载器的具体版本。动态版本、手动指定安装器、无法校验的安装资源和未覆盖的依赖仍交由镜像处理。源设置对后续面板请求和新建或重建容器生效。不会接管容器内所有 HTTPS 流量。
 
-从 Modrinth 固定版本整合包开服时，面板会优先读取包首的索引（最多 128 KiB），按项目的服务端兼容性跳过仅客户端可用的文件。读取不到索引时尝试按已固定的依赖版本和发布文件名匹配。安装和已安装文件的清单管理由 itzg 完成。手动设置的 `MODRINTH_FORCE_INCLUDE_FILES` 优先。上传 `.mrpack` 和从模组向导创建时也会跳过能明确识别的客户端项目。未标注、查不到、仅存在于覆盖目录的文件仍可能需要手动处理，面板不会根据文件名猜测并删除已有模组。
+从 Modrinth 固定版本整合包开服时，国内预下载优先读取校验后的完整索引，其他安装路径尝试读取包首的索引（最多 128 KiB），按项目的服务端兼容性跳过仅客户端可用的文件。读取不到索引时尝试按已固定的依赖版本和发布文件名匹配。安装和已安装文件的清单管理由 itzg 完成。预下载会读取当前 itzg 镜像的默认规则，跳过匹配的排除项。手动设置的 `MODRINTH_FORCE_INCLUDE_FILES` 优先。复杂 Java 正则和自定义规则文件交由原安装器处理，可能有额外预下载。覆盖目录的排除项填写在 `MODRINTH_OVERRIDES_EXCLUSIONS` 中。检查已安装的整合包时，`MODRINTH_IGNORE_MISSING_FILES` 列出允许缺失的路径模式，不能忽略网络错误。上传 `.mrpack` 和从模组向导创建时也会跳过能明确识别的客户端项目。未标注、查不到、仅存在于覆盖目录的文件仍可能需要手动处理，面板不会根据文件名猜测并删除已有模组。
 
 使用中国地区自动模式或选择 BMCLAPI 时，固定版本的 Forge、Fabric 和 NeoForge Modrinth 整合包会从清单识别游戏与加载器版本。对有摘要的公开整合包和模组文件，优先尝试 [MCIM](https://www.mcimirror.top/)，失败后回退原站。部分文件会被镜像重定向到原站。支持断点续传的源可复用未完成的下载。版本查询、签名链接、自动安装 CurseForge 整合包、部分 Maven 文件以及 Fabric 启动器仍需访问上游。单独添加的公开 CurseForge 文件有可校验摘要时也会尝试镜像。
 

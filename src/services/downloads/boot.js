@@ -89,11 +89,14 @@ async function run(id, config) {
       if (!current()) return;
       if (modrinth.pinnedPack(env)) {
         log('Checking Modrinth server compatibility');
-        const excluded = await modrinth.clientFiles(env).catch(() => {
-          log('Modrinth metadata unavailable. Using pack rules.');
-          return [];
-        });
-        if (!current()) return;
+        // Regional installs already have a verified index. Only probe the
+        // original CDN for installs without one.
+        let clientFiles;
+        const exclusions = (index = null) =>
+          (clientFiles ??= modrinth.clientFiles(env, index).catch(() => {
+            log('Modrinth metadata unavailable. Using pack rules.');
+            return [];
+          }));
         if (sources.policy().domestic) {
           fs.rmSync(safeJoin(dir, 'pack'), { recursive: true, force: true });
           fs.mkdirSync(safeJoin(dir, 'bin'), { recursive: true });
@@ -102,11 +105,13 @@ async function run(id, config) {
           fs.chmodSync(wrapper, 0o755);
           fs.copyFileSync(path.join(__dirname, 'pack.py'), safeJoin(dir, 'pack.py'));
           try {
-            files.push(...(await packs.prepare(id, env, dir, excluded, log)));
+            files.push(...(await packs.prepare(id, env, dir, exclusions, log)));
           } catch (err) {
             log('Using original pack installer (' + (err.code || err.name) + ')');
           }
         }
+        if (!current()) return;
+        const excluded = await exclusions();
         if (!current()) return;
         const dest = safeJoin(dir, 'client-files');
         fs.rmSync(dest, { force: true });

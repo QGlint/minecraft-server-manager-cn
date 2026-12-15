@@ -1,4 +1,10 @@
 {
+  "Select a Modrinth modpack project.": "请选择 Modrinth 的整合包项目。",
+  "The requested modpack version was not found.": "找不到指定的整合包版本。",
+  "This version does not belong to the selected modpack.": "该版本不属于所选整合包。",
+  "Exclude override files": "排除整合包覆盖文件",
+  "Paths under overrides and server-overrides to skip when installing. Use patterns such as mods/example-*.jar or options.txt, one per line.": "安装时跳过 overrides 和 server-overrides 中的指定文件。每行一个相对路径，例如 mods/example-*.jar 或 options.txt。",
+  "Missing paths to ignore when checking an installed pack, one glob per line. Use * to ignore all missing files. Download errors still stop installation.": "检查已安装的整合包时，允许缺失的文件路径，每行一个通配模式。* 表示忽略全部缺失项。下载错误仍会中止安装。",
   "Panel downloads": "面板下载速度",
   "Game traffic in": "游戏服接收",
   "Game traffic out": "游戏服发送",
