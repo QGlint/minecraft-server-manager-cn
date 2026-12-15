@@ -23,7 +23,16 @@ function summary(name, value, used, limit) {
   text(el, '[data-value]', value);
   meter(el, '[data-bar]', used, limit);
 }
+function rate(bytes) {
+  if (bytes == null) return '—';
+  const unit = Math.min(3, Math.floor(Math.log2(Math.max(1, bytes)) / 10));
+  return (bytes / 1024 ** unit).toFixed(unit ? 1 : 0) + ' ' + ['B/s', 'KiB/s', 'MiB/s', 'GiB/s'][unit];
+}
 function render(data) {
+  let down = 0,
+    rx = 0,
+    tx = 0,
+    pending = false;
   host = data?.host || host;
   if (host) {
     summary('hostCpu', host.cpuPct == null ? '—' : host.cpuPct + '%', host.cpuPct, 100);
@@ -40,6 +49,20 @@ function render(data) {
     const up = active.has(status);
     const c = up ? (live ? live.cpuPct : Number(row.cpu)) : 0;
     const m = up ? (live ? live.memUsedMb : Number(row.memory)) : 0;
+    if (live?.traffic) {
+      const { download, network, sources } = live.traffic;
+      const received = up ? network?.rx : 0;
+      const sent = up ? network?.tx : 0;
+      down += download;
+      if (up && !network) pending = true;
+      rx += received || 0;
+      tx += sent || 0;
+      text(form, '[data-download]', rate(download));
+      text(form, '[data-network]', '↓ ' + rate(received) + '   ↑ ' + rate(sent));
+      const source = form.querySelector('[data-sources]');
+      source.classList.toggle('hidden', !sources.length);
+      source.textContent = sources.join(' · ');
+    }
     cpu += c ?? 0;
     mem += m ?? 0;
     players += up ? (live ? live.players?.online || 0 : Number(row.online) || 0) : 0;
@@ -52,6 +75,11 @@ function render(data) {
   summary('gameCpu', cpu.toFixed(1) + '%', cpu, (host?.cores || 1) * 100);
   summary('gameRam', gb(mem), mem, host?.memTotalMb);
   text(panel, '[data-players]', players);
+  if (data) {
+    text(panel, '[data-total-download]', rate(down));
+    text(panel, '[data-total-rx]', '↓ ' + rate(pending && !rx ? null : rx));
+    text(panel, '[data-total-tx]', '↑ ' + rate(pending && !tx ? null : tx));
+  }
   if (data) text(panel, '[data-updated]', t('Updated') + ' ' + new Date().toLocaleTimeString());
 }
 function changed(form) {

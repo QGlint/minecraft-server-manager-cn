@@ -28,7 +28,13 @@ test('resource view respects visibility and edits limits without restarting serv
   assert.match(page.text, /data-save-all/);
   const settings = await app.req('GET', '/settings', cn);
   assert.equal(settings.text.match(/data-language/g).length, 2);
+  assert.match(page.text, /面板下载速度/);
+  assert.match(page.text, /游戏服带宽/);
+  const traffic = require('../src/services/traffic');
+  traffic.record(b, 10000, 'mirror.example');
   const live = await app.req('GET', '/api/servers/live?host=1', cn);
+  assert.equal(live.json.servers[b].traffic.download, 2000);
+  assert.equal(live.json.servers[a].traffic.download, 0);
   assert.ok(live.json.host.memTotalMb > 0 && live.json.host.cores > 0);
   assert.equal((await app.req('GET', '/api/servers/live', cn)).json.host, undefined);
   const user = await auth.createUser({ username: 'reader', password: 'viewer-password', role: 'viewer' });
@@ -40,6 +46,7 @@ test('resource view respects visibility and edits limits without restarting serv
   assert.doesNotMatch(viewer.text, /data-resource="srv_two"|data-summary="hostCpu"|data-rebuild/);
   assert.match(viewer.text, /fieldset[^>]+disabled/);
   const filtered = await app.req('GET', '/api/servers/live?host=1', { cookie });
+  assert.doesNotMatch(JSON.stringify(filtered.json), /mirror\.example/);
   assert.equal(filtered.json.host, undefined);
   assert.equal(filtered.json.servers[b], undefined);
   const path = '/api/servers/' + a;
@@ -60,4 +67,21 @@ test('resource view respects visibility and edits limits without restarting serv
   assert.equal(result.status, 'stopped');
   assert.equal(result.pending_recreate, 1);
   assert.equal(db.get('SELECT cpus FROM servers WHERE id=?', b).cpus, 0);
+});
+
+test('per-instance throughput respects sample time, restarts and stale counters', () => {
+  const traffic = require('../src/services/traffic');
+  const previous = { at: 1000, netRx: 1000, netTx: 200 };
+  const next = { netRx: 9200, netTx: 600 };
+  const network = traffic.network(previous, next, 3000);
+  assert.deepEqual(network, { rx: 4100, tx: 200 });
+  assert.equal(traffic.network(null, next, 3000), null);
+  assert.equal(traffic.network(previous, { netRx: 0, netTx: 0 }, 3000), null);
+  assert.equal(traffic.network(previous, next, 1000), null);
+  const stats = { at: 3000, network };
+  traffic.record('srv_rate', 6000, 'mirror.example', 1500);
+  traffic.record('srv_rate', 4000, 'mirror.example', 3000);
+  assert.deepEqual(traffic.snapshot('srv_rate', stats, 5000), { download: 2000, sources: ['mirror.example'], network });
+  assert.equal(traffic.snapshot('srv_other', stats, 5000).download, 0);
+  assert.deepEqual(traffic.snapshot('srv_rate', stats, 16000), { download: 0, sources: [], network: null });
 });

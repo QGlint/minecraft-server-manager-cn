@@ -8,6 +8,7 @@ const { Transform } = require('node:stream');
 const { setTimeout: delay } = require('node:timers/promises');
 const { dataPath, safeJoin } = require('../../storage/pathGuard');
 
+const traffic = require('../traffic');
 const sources = require('./sources');
 const httpError = require('../../utils/httpError');
 
@@ -37,6 +38,7 @@ async function artifact({
   digest,
   limit,
   partial = null,
+  serverId = sources.tracking.getStore()?.serverId,
   source = sources.policy(),
   onProgress = (_bytes) => {},
 }) {
@@ -91,7 +93,9 @@ async function artifact({
               await res.body.cancel();
               throw httpError(413, 'Download exceeds size limit');
             }
-            const origin = new URL(mirror ? source.mirror : url).host;
+            const entry = new URL(mirror ? source.mirror : url).hostname;
+            const host = res.hostname || entry;
+            const origin = entry === host ? host : entry + ' → ' + host;
             log?.(
               'Downloading ' + name + ' (' + origin + ')' + (received ? ' resuming at ' + received + ' bytes' : '')
             );
@@ -100,6 +104,7 @@ async function artifact({
               transform(chunk, encoding, done) {
                 received += chunk.length;
                 if (received > limit) return done(httpError(413, 'Download exceeds size limit'));
+                traffic.record(serverId, chunk.length, origin);
                 onProgress(received);
                 if (log && Date.now() - last > 5000) {
                   last = Date.now();

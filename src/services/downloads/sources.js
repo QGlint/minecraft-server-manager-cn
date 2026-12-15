@@ -93,7 +93,11 @@ async function request(
           : await fetch(target, opts);
       if (!res.ok) {
         const retry = res.headers.get('retry-after');
-        if (res.status === 429 || (res.status === 503 && retry)) cooldown.set(host, Date.now() + retryDelay(retry));
+        if (res.status === 429 || (res.status === 503 && retry)) {
+          const until = Date.now() + retryDelay(retry);
+          cooldown.set(host, until);
+          if (res.hostname) cooldown.set(res.hostname, until);
+        }
         await res.body?.cancel();
         throw Object.assign(httpError(502, 'HTTP ' + res.status + ' from ' + host), { code: 'HTTP ' + res.status });
       }

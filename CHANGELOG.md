@@ -7,6 +7,11 @@ its own dated entry.
 
 ## [Unreleased]
 
+## [0.15.3] - 2026-12-15
+
+- Show live per-server and total download rates, final download hosts after redirects and Docker receive/send rates on Resources.
+- Respect throttling on redirected download hosts.
+
 ## [0.15.2] - 2026-12-15
 
 - Reduced the installer source download by excluding screenshots and the separate website from release archives.

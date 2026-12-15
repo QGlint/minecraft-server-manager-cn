@@ -40,13 +40,18 @@ test('a new request resumes a partial SHA512 file and verifies all bytes before 
   fs.writeFileSync(path.join(root, digest + '.part'), 'download');
   const stub = t.mock.method(guard, 'safeFetch', async (url, opts) => {
     assert.equal(opts.headers.Range, 'bytes=8-');
-    return new Response(' complete', { status: 206, headers: { 'content-range': 'bytes 8-16/17' } });
+    return Object.assign(new Response(' complete', { status: 206, headers: { 'content-range': 'bytes 8-16/17' } }), {
+      hostname: 'cdn.modrinth.com',
+    });
   });
-  const input = { ...mapped(cdn + 'resume.jar'), digest, limit: 17 };
+  const input = { ...mapped(cdn + 'resume.jar'), digest, limit: 17, serverId: 'srv_transfer' };
   const file = await cache.artifact(input);
   assert.equal(fs.readFileSync(file, 'utf8'), data);
   assert.equal(await cache.artifact(input), file);
   assert.equal(stub.mock.callCount(), 1);
+  const measured = require('../src/services/traffic').snapshot('srv_transfer', null);
+  assert.equal(measured.download, Math.round(9 / 5));
+  assert.deepEqual(measured.sources, ['mod.mcimirror.top → cdn.modrinth.com']);
 });
 
 test('bad mirror content and ignored ranges cannot corrupt the official fallback', async (t) => {

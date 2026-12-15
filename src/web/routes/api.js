@@ -327,6 +327,7 @@ router.get('/servers/live', (req, res) => {
     out[row.id] = {
       status: row.status,
       cpuPct: e.stats ? e.stats.cpuPct : null,
+      traffic: req.query.host === '1' ? require('../../services/traffic').snapshot(row.id, e.stats) : undefined,
       memUsedMb: e.stats ? Math.round(e.stats.memUsedBytes / 1024 / 1024) : null,
       players: e.players ? { online: e.players.online, max: e.players.max, names: e.players.names } : null,
       startedAt: e.startedAt || null,

@@ -28,6 +28,12 @@
       <p class="help"><span data-players>—</span> <span>players online</span></p>
     </section>
   </div>
+  <section class="card grid gap-3 p-4 sm:grid-cols-3">
+    <div><h3 class="eyebrow">Panel downloads</h3><div class="mt-1 text-xl font-semibold tabular-nums" data-total-download>—</div></div>
+    <div><h3 class="eyebrow">Game traffic in</h3><div class="mt-1 text-xl font-semibold tabular-nums" data-total-rx>—</div></div>
+    <div><h3 class="eyebrow">Game traffic out</h3><div class="mt-1 text-xl font-semibold tabular-nums" data-total-tx>—</div></div>
+    <p class="help sm:col-span-3">Panel downloads average the last five seconds. Game traffic includes player connections and installer traffic inside each container.</p>
+  </section>
   <div class="flex flex-wrap items-center justify-between gap-3">
     <div><h3 class="font-semibold">Server allocations</h3>
       {{#if singleMode}}<p class="help">Single-server mode uses port 25565 and automatic memory limits. Changes to saved memory settings apply in multi-server mode.</p>{{else}}
@@ -57,6 +63,8 @@
             <div class="meter"><div data-cpu-bar class="h-full bg-grass-500"></div></div>
             <div class="flex justify-between"><span>Memory</span><span data-current-ram>—</span></div>
             <div class="meter"><div data-ram-bar class="h-full bg-sky-500"></div></div>
+            <div class="flex flex-wrap justify-between gap-1"><span>Panel downloads</span><span data-download>—</span></div>
+            <div class="flex flex-wrap justify-between gap-1"><span>Game traffic</span><span data-network>—</span></div>
           </div>
           <fieldset class="grid min-w-0 gap-2 sm:grid-cols-3" {{#unless editResources}}disabled{{/unless}}>
             <label class="min-w-0"><span class="label">CPU cores</span><input name="cpus" class="input w-full" type="number" min="0" max="128" step="any" value="{{resources.cpus}}" required></label>
@@ -64,6 +72,7 @@
             <label class="min-w-0"><span class="label">Limit (MiB)</span><input name="containerMemoryMb" class="input w-full" type="number" min="1024" max="524288" value="{{resources.containerMemoryMb}}" required></label>
           </fieldset>
         </div>
+        <div class="mt-2 hidden break-all text-xs text-ink-soft" data-sources></div>
         {{#if editResources}}
           <div class="mt-3 flex flex-wrap items-center justify-end gap-2">
             <span role="status" class="mr-auto text-xs text-danger" data-error></span>

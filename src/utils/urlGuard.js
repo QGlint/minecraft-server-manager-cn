@@ -215,6 +215,7 @@ function pinnedRequest(u, address, options = {}) {
       (res) => {
         if (idleTimeout) res.setTimeout(idleTimeout, () => res.destroy(timeoutError()));
         resolve({
+          hostname: u.hostname,
           status: res.statusCode,
           ok: res.statusCode >= 200 && res.statusCode < 300,
           headers: { get: (name) => res.headers[String(name).toLowerCase()] ?? null },

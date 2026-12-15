@@ -84,7 +84,7 @@ async function run(id, config) {
         return [pair.slice(0, i), pair.slice(i + 1)];
       })
     );
-    await sources.tracking.run({ log, current }, async () => {
+    await sources.tracking.run({ log, current, serverId: id }, async () => {
       const files = label === 'agent' ? [await auth.agentFile()] : [];
       if (!current()) return;
       if (modrinth.pinnedPack(env)) {

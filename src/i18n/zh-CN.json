@@ -1,4 +1,9 @@
 {
+  "Panel downloads": "面板下载速度",
+  "Game traffic in": "游戏服接收",
+  "Game traffic out": "游戏服发送",
+  "Game traffic": "游戏服带宽",
+  "Panel downloads average the last five seconds. Game traffic includes player connections and installer traffic inside each container.": "面板下载速度取最近 5 秒的平均值。游戏服带宽包含玩家连接和容器内安装器等流量，↓ 为接收，↑ 为发送。",
   "Could not build the player pack.": "生成玩家清单失败。",
   "Skipped client-only mods: {mods}": "已跳过仅客户端可用的模组 {mods}",
   "% core capacity": "% 核心容量",

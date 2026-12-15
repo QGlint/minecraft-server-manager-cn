@@ -9,10 +9,10 @@
 在装有 Docker 和 Compose 的 Linux 主机上运行以下命令安装固定版本。默认目录为 `/opt/msm`，监听 `0.0.0.0:25564`。请限制访问范围。只允许本机连接时，把最后的 `sudo bash` 改为 `sudo bash -s -- --bind 127.0.0.1`。
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/QGlint/minecraft-server-manager-cn/v0.15.2/deploy/install.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/QGlint/minecraft-server-manager-cn/v0.15.3/deploy/install.sh | sudo bash
 ```
 
-脚本先拉取 `ghcr.io/qglint/minecraft-server-manager-cn:v0.15.2`。拉取失败时，依次尝试本机同标签镜像、校验 SHA-256 的对应架构发布包、从 GitHub 下载同一标签源码压缩包并用 Docker 构建。最后一步需要能访问 codeload、Node 基础镜像和 npm 仓库，无需 Git。若不希望本机构建，可在执行脚本时设置 `MSM_ALLOW_BUILD=0`。游戏容器仍然使用 itzg 镜像。SELinux 强制模式下脚本生成的 Compose 会对面板容器使用 `label=disable`，请只安装可信版本。
+脚本先拉取 `ghcr.io/qglint/minecraft-server-manager-cn:v0.15.3`。拉取失败时，依次尝试本机同标签镜像、校验 SHA-256 的对应架构发布包、从 GitHub 下载同一标签源码压缩包并用 Docker 构建。最后一步需要能访问 codeload、Node 基础镜像和 npm 仓库，无需 Git。若不希望本机构建，可在执行脚本时设置 `MSM_ALLOW_BUILD=0`。游戏容器仍然使用 itzg 镜像。SELinux 强制模式下脚本生成的 Compose 会对面板容器使用 `label=disable`，请只安装可信版本。
 
 ### 手动使用 Compose
 
@@ -126,7 +126,7 @@ docker compose -f docker-compose.yml -f compose.selinux.yml up -d
 
 ## 性能与资源
 
-从侧栏进入「性能与资源」。管理员可以看到面板所在机器的 CPU 和内存用量。宿主机 CPU 按整机百分比显示，游戏容器 CPU 按单核百分比显示，使用多个核心时可以超过 100%。Linux 内存用量按总量减去可用内存计算。若面板和 Docker 运行在不同机器上，宿主机数据仍来自面板所在机器。页面约每 8 秒刷新一次。
+从侧栏进入「性能与资源」。管理员可以看到面板所在机器的 CPU 和内存用量。宿主机 CPU 按整机百分比显示，游戏容器 CPU 按单核百分比显示，使用多个核心时可以超过 100%。Linux 内存用量按总量减去可用内存计算。若面板和 Docker 运行在不同机器上，宿主机数据仍来自面板所在机器。页面在前台约每 2 秒刷新一次。面板下载速度按每台服最近 5 秒收到的文件数据计算，断点前缀和磁盘缓存命中不计入。下载来源的箭头表示从镜像跳转到了实际传输节点。游戏服带宽从 Docker 的网卡计数计算，接收 ↓ 和发送 ↑ 包含玩家连接、安装器等所有容器网络流量。刚启动、计数重置或样本过期时显示横线。
 
 有设置权限的用户可以同时调整多个可见实例的 CPU、Java 堆和容器内存上限。CPU 核心数可用小数，0 表示不限。容器上限必须大于 Java 堆，并为系统和其他服务预留内存。可单独保存或点击「保存更改」逐台保存，失败的行会保留输入并显示错误。保存不会重启服务器。拥有电源管理权限时可以逐台确认重建，重建会同时应用该实例的其他待生效配置。
 

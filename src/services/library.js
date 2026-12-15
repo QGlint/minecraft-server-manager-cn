@@ -78,6 +78,7 @@ async function downloadToLibrary(url, meta, { onProgress = () => {}, actor = 'sy
     const cached = await downloadCache.artifact({
       ...route,
       digest: expected.hex,
+      serverId,
       limit: MAX_DOWNLOAD_BYTES,
       onProgress: (receivedBytes) => onProgress({ receivedBytes, totalBytes: 0 }),
     });
@@ -123,10 +124,12 @@ async function downloadToLibrary(url, meta, { onProgress = () => {}, actor = 'sy
   // different-algo digest, run a second hasher over the same stream.
   const verifyHash = expected && expected.algo !== 'sha256' ? crypto.createHash(expected.algo) : null;
   let receivedBytes = 0;
+  const traffic = require('./traffic');
   const counter = new (require('node:stream').Transform)({
     transform(chunk, enc, cb) {
       hash.update(chunk);
       if (verifyHash) verifyHash.update(chunk);
+      if (res.hostname) traffic.record(serverId, chunk.length);
       receivedBytes += chunk.length;
       if (receivedBytes > MAX_DOWNLOAD_BYTES) {
         // Hard abort - content-length can lie or be absent entirely.

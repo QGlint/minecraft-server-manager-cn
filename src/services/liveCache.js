@@ -160,7 +160,8 @@ async function attach(serverId, containerId = null) {
 
   try {
     entry.stopStats = await statsStream(serverId, (sample) => {
-      entry.stats = { ...sample, at: Date.now() };
+      const at = Date.now();
+      entry.stats = { ...sample, at, network: require('./traffic').network(entry.stats, sample, at) };
     });
   } catch {
     /* stats unavailable - cache stays null */

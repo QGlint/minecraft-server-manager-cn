@@ -506,7 +506,7 @@ document.addEventListener('click', async (e) => {
     } catch {
       /* transient */
     }
-    setTimeout(tick, 8000);
+    setTimeout(tick, resources && !document.hidden ? 2000 : 8000);
   }
   setTimeout(tick, resources ? 1200 : 8000);
 })();
