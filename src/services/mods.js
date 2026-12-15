@@ -790,11 +790,11 @@ async function installFromUrl(
 async function installResolved(
   serverId,
   { downloadUrl, meta, kind = 'mod' },
-  { actor = 'system', onProgress, ignoreVersion = false } = {}
+  { actor = 'system', onProgress, ignoreVersion = false, prepared = null } = {}
 ) {
   const server = serversService.getServer(serverId);
   if (!server) throw httpError(404, 'Server not found');
-  const lib = await library.downloadToLibrary(downloadUrl, meta, { onProgress, actor, serverId });
+  const lib = prepared || (await library.downloadToLibrary(downloadUrl, meta, { onProgress, actor, serverId }));
   // Post-download check with the real size: catches servers that omit content-length.
   indexer.assertUnderQuota(server, lib.size_bytes);
   const { filename } = await library.installToServer(

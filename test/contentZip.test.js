@@ -120,6 +120,22 @@ test('catalog preview reads a pinned Modrinth archive through the same MSM API',
   assert.equal(result.json.preview.items[0].name, 'Picked by MSM');
   assert.equal(result.json.preview.items[0].downloadUrl, undefined);
   assert.match(result.json.uploadToken, /^modzip-/);
+  const bytes = fs.readFileSync(archive);
+  file.size = bytes.length;
+  t.mock.method(
+    require('../src/utils/urlGuard'),
+    'safeFetch',
+    async () =>
+      new Response(bytes, {
+        status: 206,
+        headers: { 'content-range': 'bytes 0-' + (bytes.length - 1) + '/' + bytes.length },
+      })
+  );
+  const quick = await app.req('POST', '/api/mods/zip-preview', { cookie, body: { ...body, manifestOnly: true } });
+  assert.equal(quick.status, 200, quick.text);
+  assert.equal(quick.json.preview.items[0].name, 'Picked by MSM');
+  assert.equal(quick.json.preview.items[0].alternatives, undefined);
+  assert.equal(quick.json.preview.overrides.count, 0);
   assert.equal(
     (await app.req('POST', '/api/mods/zip-preview', { cookie, body: { ...body, versionId: 'version2' } })).status,
     400

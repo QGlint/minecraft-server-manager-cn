@@ -210,6 +210,7 @@ function parseMrpackIndex(text) {
       sha1: (f.hashes && f.hashes.sha1) || null,
       sha512: (f.hashes && f.hashes.sha512) || null,
       url: String(f.downloads[0]),
+      alternatives: f.downloads.filter((u) => typeof u === 'string').slice(0, 8),
       size: Number(f.fileSize) || null,
       serverEnv: (f.env && f.env.server) || 'required',
     }));
@@ -317,6 +318,7 @@ async function resolveMrpackEntries(files, include = (file) => file.env?.server 
         downloadable: true,
         registryFile: Boolean(match),
         downloadUrl: match?.url || f.url,
+        alternatives: f.alternatives,
         size: match?.size || f.size,
         hashes: { sha1: f.sha1 || undefined, sha512: f.sha512 || undefined },
         mcVersions: (v && v.game_versions) || [],
@@ -377,6 +379,7 @@ function mrpackDownload(e, targetKind = 'mod') {
       // update-checkable); unknown re-uploads stay plain URL sources.
       platform: e.projectId ? 'modrinth' : 'url',
       manifestFile: true,
+      alternatives: e.alternatives,
       projectId: e.projectId || null,
       fileId: e.versionId || null,
       name: e.name,
@@ -547,6 +550,7 @@ async function previewForServer(serverId, zipPath) {
     const { items: resolved, clientOnly, nonMod } = await serverPackEntries(info.manifest, server);
     const items = resolved.map((e) => ({
       ...e,
+      alternatives: undefined,
       downloadUrl: undefined, // server-side detail, same as the CF branch
       hashes: undefined,
       verdict: mrpackVerdict(e, resolved, { kind, loader: serverLoader, mc: serverMc }),
@@ -681,6 +685,7 @@ async function previewStandalone(zipPath, expectedType = '', slug = '') {
       items: items.map((e) => ({
         ...e,
         downloadUrl: undefined,
+        alternatives: undefined,
         hashes: undefined,
         verdict: mrpackVerdict(e, items, { kind: 'mod', loader: info.manifest.loader, mc: info.manifest.mcVersion }),
       })),
@@ -834,6 +839,39 @@ async function applyOverridesTo(serverId, zipPath, overridesPrefix, { actor = 's
 
 // ---- Import -----------------------------------------------------------------
 
+// Keep quota checks, filename conflicts and overlay writes in manifest
+// order, but overlap network reads in a bounded window.
+async function installQueue(queue, resolve, serverId, kind, actor, onStep, report) {
+  const library = require('./library');
+  async function fetchFile(e, i) {
+    try {
+      const spec = resolve(e, kind);
+      const lib = await library.downloadToLibrary(spec.downloadUrl, spec.meta, {
+        actor,
+        serverId,
+        allowSegments: i % 3 === 0,
+      });
+      return { spec, lib };
+    } catch (error) {
+      return { error };
+    }
+  }
+  const pending = queue.slice(0, 3).map(fetchFile);
+  for (let i = 0; i < queue.length; i++) {
+    const e = queue[i];
+    onStep(`Installing mod ${i + 1}/${queue.length}: ${e.name}…`);
+    const { spec, lib, error } = await pending.shift();
+    if (i + 3 < queue.length) pending.push(fetchFile(queue[i + 3], i + 3));
+    try {
+      if (error) throw error;
+      const { filename } = await modsService.installResolved(serverId, spec, { actor, prepared: lib });
+      report.installed.push({ name: e.name, filename });
+    } catch (err) {
+      report.failed.push({ name: e.name, reason: err.message });
+    }
+  }
+}
+
 /**
  * Install a previewed zip into a server.
  * selections: for curseforge-pack — fileIds to install (default: every
@@ -867,16 +905,7 @@ async function importForServer(
       if (wanted && !wanted.has(e.path)) report.skipped.push({ name: e.name, reason: 'deselected' });
       else queue.push(e);
     }
-    for (let i = 0; i < queue.length; i += 1) {
-      const e = queue[i];
-      onStep(`Installing mod ${i + 1}/${queue.length}: ${e.name}…`);
-      try {
-        const { filename } = await modsService.installResolved(serverId, mrpackDownload(e, targetKind), { actor });
-        report.installed.push({ name: e.name, filename });
-      } catch (err) {
-        report.failed.push({ name: e.name, reason: err.message });
-      }
-    }
+    await installQueue(queue, mrpackDownload, serverId, targetKind, actor, onStep, report);
     if (applyOverrides) {
       onStep('Applying pack overrides…');
       report.overrides = await applyOverridesTo(serverId, zipPath, info.overridesPrefixes, { actor });
@@ -906,16 +935,7 @@ async function importForServer(
         queue.push(e);
       }
     }
-    for (let i = 0; i < queue.length; i += 1) {
-      const e = queue[i];
-      onStep(`Installing mod ${i + 1}/${queue.length}: ${e.name}…`);
-      try {
-        const { filename } = await modsService.installResolved(serverId, curseforgeDownload(e, targetKind), { actor });
-        report.installed.push({ name: e.name, filename });
-      } catch (err) {
-        report.failed.push({ name: e.name, reason: err.message });
-      }
-    }
+    await installQueue(queue, curseforgeDownload, serverId, targetKind, actor, onStep, report);
     if (applyOverrides) {
       onStep('Applying pack overrides…');
       report.overrides = await applyOverridesTo(serverId, zipPath, info.manifest.overridesPrefix, { actor });

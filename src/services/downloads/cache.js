@@ -33,7 +33,20 @@ async function valid(file, digest) {
 }
 
 // Callers supply the published digest. Only a complete, verified file becomes visible.
-async function artifact({
+async function artifact(spec) {
+  const { alternatives = [], ...primary } = spec;
+  let failure;
+  for (const candidate of [primary, ...alternatives.map((route) => ({ ...primary, ...route }))]) {
+    try {
+      return await transfer(candidate);
+    } catch (err) {
+      if (err.code === 'CANCELLED' || err.code === 'ENOSPC' || err.status === 413) throw err;
+      failure = err;
+    }
+  }
+  throw failure;
+}
+async function transfer({
   url,
   mirrorPath,
   digest,

@@ -32,15 +32,15 @@ function loaderEnv(deps, env) {
 }
 
 function publicArtifact(f, url, limit) {
-  const route = mapped(url);
+  const [route, ...alternatives] = require('./platform').routes(url, f.downloads);
   const digest = f.hashes?.sha512 || f.hashes?.sha1;
   if (!route || !/^(?:[0-9a-f]{128}|[0-9a-f]{40})$/.test(digest)) return null;
-  return { ...route, digest, limit, size: f.fileSize || f.size };
+  return { ...route, alternatives, digest, limit, size: f.fileSize || f.size };
 }
 
 // Both catalog previews and native pack boots use the same pinned release.
 // Never accept a browser-supplied download URL or substitute a newer version.
-async function catalogArchive(platform, ref, versionId, log = (_msg) => {}, onBlock = null) {
+async function catalogRelease(platform, ref, versionId) {
   const limit = 512 * 1024 ** 2;
   let project, version, file, digest;
   if (platform === 'modrinth') {
@@ -81,6 +81,69 @@ async function catalogArchive(platform, ref, versionId, log = (_msg) => {}, onBl
       : ['edge.forgecdn.net', 'mediafilez.forgecdn.net'].includes(u.host))
   )
     throw httpError(422, 'Import this pack manually using its archive.');
+  return { project, version, file, digest, limit };
+}
+
+async function catalogIndex(platform, ref, versionId) {
+  const { project, file, digest } = await catalogRelease(platform, ref, versionId);
+  const name = platform === 'modrinth' ? 'modrinth.index.json' : 'manifest.json';
+  const archive = safeJoin(cache.cacheDir(), digest + '.jar');
+  if (await cache.valid(archive, digest)) {
+    const entries = await readEntryBuffers(archive, (n) => n === name, {
+      maxEntryBytes: 2 * 1024 ** 2,
+      maxTotalBytes: 2 * 1024 ** 2,
+    });
+    if (entries.has(name)) return { project, text: entries.get(name).toString('utf8') };
+  }
+  const text = (await readCatalogIndex(file, name, digest))?.text;
+  if (!text) throw httpError(422, 'Cannot read this manifest separately. Use the full archive or upload the manifest.');
+  return { project, text };
+}
+
+async function readCatalogIndex(file, name, digest) {
+  const db = require('../../db');
+  const key = 'pack-index:' + name + ':' + digest;
+  const hit = db.get('SELECT value_json FROM api_cache WHERE key=?', key);
+  if (hit) return JSON.parse(hit.value_json);
+  return sources.singleFlight(key, async () => {
+    const result = await require('./earlyIndex').remoteIndex(file, name);
+    if (result)
+      db.run(
+        "INSERT OR REPLACE INTO api_cache(key,value_json,fetched_at) VALUES(?,?,datetime('now'))",
+        key,
+        JSON.stringify(result)
+      );
+    return result;
+  });
+}
+
+async function catalogArchive(platform, ref, versionId, log = (_msg) => {}, onBlock = null, dir = null) {
+  const { project, version, file, digest, limit } = await catalogRelease(platform, ref, versionId);
+  // Keep the original installer/manifest contract. Only build a tiny local
+  // ZIP if the directory proves every omitted file is irrelevant to servers.
+  if (dir && file.size > 128 * 1024 && !fs.existsSync(safeJoin(cache.cacheDir(), digest + '.jar'))) {
+    const mr = platform === 'modrinth';
+    const name = mr ? 'modrinth.index.json' : 'manifest.json';
+    const result = await readCatalogIndex(file, name, digest).catch(() => null);
+    if (result?.names) {
+      const importer = require('../contentZip');
+      const prefixes = mr
+        ? ['overrides/', 'server-overrides/']
+        : [importer.parsePackManifest(result.text).overridesPrefix];
+      const bundled = result.names.filter(
+        (n) => !n.endsWith('/') && prefixes.some((p) => n.toLowerCase().startsWith(p.toLowerCase()))
+      );
+      if (!bundled.length) {
+        const archive = safeJoin(dir, 'manifest.zip');
+        await fs.promises.writeFile(archive, result.text);
+        await importer.wrapIndex(archive);
+        log('MSM is installing from the pinned manifest without downloading the full archive');
+        return { project, version, file, archive };
+      }
+      log('Server overrides in the archive: ' + bundled.length);
+      if (onBlock) onBlock(null, 0, project.slug, version, result.text);
+    }
+  }
   log('Downloading modpack ' + project.slug + ' ' + versionId);
   const archive = await cache.artifact({
     ...(mapped(file.url) || { url: file.url, mirrorPath: '' }),
@@ -159,9 +222,9 @@ async function prepare(id, env, dir, exclusions, log) {
     return [];
   let warming,
     finished = false;
-  const onBlock = (bytes, offset, slug, version) => {
+  const onBlock = (bytes, offset, slug, version, direct = null) => {
     if (warming || !active()) return;
-    const text = require('./earlyIndex').partialIndex(bytes, offset);
+    const text = direct || require('./earlyIndex').partialIndex(bytes, offset);
     if (text)
       warming = warmMods(id, env, text, slug, version, () => !finished && active(), log).catch(() =>
         log('Waiting for verified pack index')
@@ -169,7 +232,7 @@ async function prepare(id, env, dir, exclusions, log) {
   };
   let release;
   try {
-    release = await catalogArchive('modrinth', env.MODRINTH_MODPACK, env.MODRINTH_VERSION, log, onBlock);
+    release = await catalogArchive('modrinth', env.MODRINTH_MODPACK, env.MODRINTH_VERSION, log, onBlock, dir);
   } finally {
     finished = true;
     await warming;
@@ -337,7 +400,7 @@ async function prepareNativeCurseforge(id, env, dir, log) {
   const cf = require('../curseforgeApi');
   const project = await cf.getModBySlug(env.CF_SLUG);
   if (!project || project.slug !== env.CF_SLUG || project.classId !== 4471) return [];
-  const { archive } = await catalogArchive('curseforge', String(project.modId), String(env.CF_FILE_ID), log);
+  const { archive } = await catalogArchive('curseforge', String(project.modId), String(env.CF_FILE_ID), log, null, dir);
   const entries = await readEntryBuffers(archive, (n) => n === 'manifest.json', {
     maxEntryBytes: 2 * 1024 ** 2,
     maxTotalBytes: 2 * 1024 ** 2,
@@ -417,6 +480,7 @@ module.exports = {
   pinnedCurseforge,
   prepareNativeCurseforge,
   catalogArchive,
+  catalogIndex,
   loaderEnv,
   prepare,
   prepareIndex,

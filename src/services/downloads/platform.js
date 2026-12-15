@@ -15,4 +15,13 @@ function mapped(url, policy = sources.policy()) {
     return null;
   return { url, mirrorPath: u.pathname, source: { ...policy, mirror: MCIM } };
 }
-module.exports = { mapped, MCIM };
+// A manifest may pin multiple public origins for the same bytes. Never send
+// credentials to these candidates or retry arbitrary untrusted URLs.
+function routes(url, alternatives = []) {
+  const unique = [...new Set([url, ...alternatives].filter((u) => typeof u === 'string'))];
+  return unique
+    .map((u) => mapped(u))
+    .filter(Boolean)
+    .slice(0, 3);
+}
+module.exports = { mapped, MCIM, routes };

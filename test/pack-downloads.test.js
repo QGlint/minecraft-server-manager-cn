@@ -505,3 +505,97 @@ test('a resumed pack requests its trailing manifest early and commits each range
   assert.equal(JSON.parse(index).game, 'minecraft');
   assert.deepEqual(fs.readFileSync(file), zip);
 });
+
+test('native catalog omits client archives but preserves required server overrides for both formats', async (t) => {
+  const cf = require('../src/services/curseforgeApi');
+  let zip, file, hash, manifest;
+  const project = { id: 'project1', slug: 'fixture', modId: 33, classId: 4471, project_type: 'modpack' };
+  t.mock.method(api, 'getProject', async () => project);
+  t.mock.method(api, 'getVersion', async () => ({ id: 'version1', project_id: project.id, files: [file] }));
+  t.mock.method(cf, 'getMod', async () => project);
+  t.mock.method(cf, 'getFile', async () => ({
+    modId: 33,
+    fileId: 100,
+    fileLength: zip.length,
+    hashes: [{ algo: 1, value: hash }],
+    downloadUrl: 'https://edge.forgecdn.net/files/1/2/pack.zip',
+  }));
+  const fetched = t.mock.method(cache, 'artifact', async () => '/full/archive');
+  const ranges = t.mock.method(guard, 'safeFetch', async (_, opts) => {
+    const [start, end] = opts.headers.Range.slice(6).split('-').map(Number);
+    assert.ok(end - start + 1 < zip.length);
+    return new Response(zip.subarray(start, end + 1), {
+      status: 206,
+      headers: { 'content-range': 'bytes ' + start + '-' + end + '/' + zip.length },
+    });
+  });
+  for (const mr of [true, false]) {
+    const name = mr ? 'modrinth.index.json' : 'manifest.json';
+    const args = mr ? ['modrinth', 'project1', 'version1'] : ['curseforge', '33', '100'];
+    manifest = JSON.stringify(
+      mr
+        ? { game: 'minecraft', files: [], dependencies: { minecraft: '1.21.1', neoforge: '21.1.248' } }
+        : {
+            manifestType: 'minecraftModpack',
+            minecraft: { version: '1.20.1', modLoaders: [{ id: 'forge-47.4.10' }] },
+            files: [],
+          }
+    );
+    for (const bundled of [false, true]) {
+      const rest = {
+        [bundled ? 'overrides/mods/custom.jar' : 'client-overrides/assets.bin']: crypto.randomBytes(400000),
+      };
+      zip = await jarBuffer(mr ? { ...rest, [name]: manifest } : { [name]: manifest, ...rest });
+      hash = crypto.createHash('sha1').update(zip).digest('hex');
+      file = { size: zip.length, url: cdn + 'pack.mrpack', filename: 'pack.mrpack', hashes: { sha512: sha512(zip) } };
+      const dir = dataPath('stage', args[0]);
+      fs.mkdirSync(dir, { recursive: true });
+      const result = await packs.catalogArchive(...args, () => {}, null, dir);
+      if (bundled) assert.equal(result.archive, '/full/archive');
+      else assert.ok(fs.statSync(result.archive).size < 4096);
+      const count = ranges.mock.callCount();
+      assert.equal((await packs.catalogIndex(...args)).text, manifest);
+      assert.equal(ranges.mock.callCount(), count);
+    }
+  }
+  assert.equal(fetched.mock.callCount(), 2);
+});
+
+test('manifest-only mode refuses full responses and never falls back to archive downloads', async (t) => {
+  const file = {
+    size: 1048576,
+    url: cdn + 'limited.mrpack',
+    filename: 'limited.mrpack',
+    hashes: { sha512: '9'.repeat(128) },
+  };
+  t.mock.method(api, 'getProject', async () => ({ id: 'project1', project_type: 'modpack' }));
+  t.mock.method(api, 'getVersion', async () => ({ id: 'version1', project_id: 'project1', files: [file] }));
+  t.mock.method(guard, 'safeFetch', async () => new Response('full download'));
+  const fetch = t.mock.method(cache, 'artifact', async () => {
+    throw Error('unexpected full pack');
+  });
+  await assert.rejects(packs.catalogIndex('modrinth', 'project1', 'version1'), /manifest separately/);
+  assert.equal(fetch.mock.callCount(), 0);
+});
+
+test('multiple trusted manifest URLs retain a working alternative and ignore duplicate or private candidates', async (t) => {
+  const digest = sha512('alt');
+  const one = cdn + 'first.jar',
+    two = cdn + 'last.jar';
+  const spec = packs.publicArtifact(
+    { hashes: { sha512: digest }, fileSize: 3, downloads: [one, one, 'https://127.0.0.1/blocked', two] },
+    one,
+    3
+  );
+  const urls = [];
+  t.mock.method(guard, 'safeFetch', async (url) => {
+    urls.push(url);
+    return url.endsWith('last.jar') ? new Response('alt') : new Response('', { status: 404 });
+  });
+  assert.equal(fs.readFileSync(await cache.artifact(spec), 'utf8'), 'alt');
+  assert.equal(urls.length, 3);
+  assert.equal(
+    urls.some((u) => u.includes('127.0.0.1')),
+    false
+  );
+});

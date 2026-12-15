@@ -75,14 +75,15 @@ async function downloadToLibrary(
   const tmpFile = dataPath('tmp', `dl-${nanoid(6)}`);
   // SSRF-guarded: rejects private/loopback/link-local targets and re-checks every
   // redirect hop, so a user-supplied "direct" URL can't reach internal services.
-  const route =
-    expected &&
-    (meta.manifestFile || ['modrinth', 'curseforge'].includes(meta.platform)) &&
-    require('./downloads/platform').mapped(url);
+  const [route, ...alternatives] =
+    expected && (meta.manifestFile || ['modrinth', 'curseforge'].includes(meta.platform))
+      ? require('./downloads/platform').routes(url, meta.alternatives)
+      : [];
   let res;
   if (route && [40, 64, 128].includes(expected.hex.length)) {
     const cached = await downloadCache.artifact({
       ...route,
+      alternatives,
       digest: expected.hex,
       serverId,
       limit:

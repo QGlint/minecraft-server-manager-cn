@@ -57,7 +57,15 @@ function reset(id) {
   // Refresh the launcher only while stopped so their next boot uses new rules.
   fs.rmSync(safeJoin(dir, 'pack'), { recursive: true, force: true });
   fs.copyFileSync(path.join(__dirname, 'start.sh'), safeJoin(dir, 'start.sh'));
-  for (const name of ['ready', 'failed', 'client-files', 'installer.jar', 'server.jar', 'authlib-injector.jar'])
+  for (const name of [
+    'ready',
+    'failed',
+    'manifest.zip',
+    'client-files',
+    'installer.jar',
+    'server.jar',
+    'authlib-injector.jar',
+  ])
     fs.rmSync(safeJoin(dir, name), { force: true });
   fs.writeFileSync(safeJoin(dir, 'progress'), '');
   fs.writeFileSync(safeJoin(dir, 'downloads.jsonl'), '');

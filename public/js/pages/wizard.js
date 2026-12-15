@@ -1024,14 +1024,14 @@ function initZipUpload(packPicker) {
     await preview(pickBtn, file.name, { body: fd });
   });
 
-  const review = document.getElementById('wz-pack-review');
-  review?.addEventListener('click', async () => {
-    const current = packPicker?.getSelection()?.resolved;
-    if (!current) return;
-    const { platform, projectId, versionId } = current;
-    const body = JSON.stringify({ platform, projectId, versionId });
-    await preview(review, current.projectName, { headers: { 'Content-Type': 'application/json' }, body }, current);
-  });
+  for (const review of document.querySelectorAll('#wz-pack-review,#wz-pack-index'))
+    review.addEventListener('click', async () => {
+      const current = packPicker?.getSelection()?.resolved;
+      if (!current) return;
+      const { platform, projectId, versionId } = current;
+      const body = JSON.stringify({ platform, projectId, versionId, manifestOnly: review.id === 'wz-pack-index' });
+      await preview(review, current.projectName, { headers: { 'Content-Type': 'application/json' }, body }, current);
+    });
 
   let sequence = 0;
   async function preview(button, filename, options, current = null) {
@@ -1473,9 +1473,8 @@ function initPackPicker() {
 
   function renderSummary() {
     const p = selection.resolved;
-    document
-      .getElementById('wz-pack-review')
-      ?.classList.toggle('hidden', !['modrinth', 'curseforge'].includes(p.platform));
+    for (const btn of document.querySelectorAll('#wz-pack-review,#wz-pack-index'))
+      btn.classList.toggle('hidden', !['modrinth', 'curseforge'].includes(p.platform));
     const bits = [];
     if (p.mcVersion) bits.push(`Minecraft ${escapeHtml(p.mcVersion)}`);
     const loader = (p.loaders || []).find((l) => ['fabric', 'forge', 'neoforge', 'quilt'].includes(l));

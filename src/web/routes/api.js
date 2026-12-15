@@ -3262,17 +3262,18 @@ router.post(
           }),
         ])
         .parse(req.body);
-      const { archive, project } = await require('../../services/downloads/packs').catalogArchive(
-        platform,
-        projectId,
-        versionId
-      );
-      slug = project.slug;
+      const packs = require('../../services/downloads/packs');
+      const manifestOnly = req.body.manifestOnly === true;
+      const release = manifestOnly
+        ? await packs.catalogIndex(platform, projectId, versionId)
+        : await packs.catalogArchive(platform, projectId, versionId);
+      slug = release.project.slug;
       expectedType = platform === 'modrinth' ? 'mrpack' : 'curseforge-pack';
       const filename = 'modzip-' + zipNanoid(10) + '.zip';
       const dest = dataPath('tmp', filename);
-      await fsp.copyFile(archive, dest, fs.constants.COPYFILE_EXCL);
-      file = { path: dest, filename, originalname: filename };
+      if (manifestOnly) await fsp.writeFile(dest, release.text, { flag: 'wx' });
+      else await fsp.copyFile(release.archive, dest, fs.constants.COPYFILE_EXCL);
+      file = { path: dest, filename, originalname: manifestOnly ? 'manifest.json' : filename };
     }
     if (!file) throw Object.assign(new Error('No file uploaded'), { status: 400 });
     let preview;
