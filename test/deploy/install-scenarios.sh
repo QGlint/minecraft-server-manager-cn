@@ -90,7 +90,7 @@ assert_file "$ROOT/docker-compose.yml" 'wrote docker-compose.yml'
 assert_file "$ROOT/.env" 'wrote .env'
 if [ -d "$ROOT/data" ]; then ok 'created the data directory'; else bad 'created the data directory'; fi
 assert_contains "DATA_DIR_HOST=$ROOT/data" "$(cat "$ROOT/.env")" '.env points at the data directory'
-assert_contains "ghcr.io/qglint/minecraft-server-manager-cn:v0.15.5" "$(cat "$ROOT/docker-compose.yml")" 'compose uses the published image'
+assert_contains "ghcr.io/qglint/minecraft-server-manager-cn:latest" "$(cat "$ROOT/docker-compose.yml")" 'compose uses the published image'
 assert_contains "'0.0.0.0:25564:25564'" "$(cat "$ROOT/docker-compose.yml")" 'publishes the default port'
 assert_contains 'pull' "$(cat "$MOCK_DIR/calls.log")" 'pulled the image'
 assert_contains 'up -d' "$(cat "$MOCK_DIR/calls.log")" 'started the stack'
@@ -144,6 +144,13 @@ fresh_root
 run_installer --dir "$ROOT" --bind 127.0.0.1 --port 8080 --health-timeout 5
 assert_contains "'127.0.0.1:8080:25564'" "$(cat "$ROOT/docker-compose.yml")" 'port mapping follows the flags'
 assert_contains 'reverse proxy at it' "$LAST_OUT" 'tells you to point a proxy at it'
+
+scenario 'a specific panel address appears in both Compose and the setup URL'
+fresh_root
+run_installer --dir "$ROOT" --cn --bind 100.64.0.12 --health-timeout 5
+assert_status "$LAST_STATUS" 0 'exits cleanly'
+assert_contains "'100.64.0.12:25564:25564'" "$(cat "$ROOT/docker-compose.yml")" 'publishes the panel at the selected address'
+assert_contains 'http://100.64.0.12:25564' "$LAST_OUT" 'prints the selected address'
 
 scenario '--tag pins the image'
 fresh_root

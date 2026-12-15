@@ -6,12 +6,12 @@
 
 本仓库 [QGlint/minecraft-server-manager-cn](https://github.com/QGlint/minecraft-server-manager-cn) 从 [Ahmed Nefzaoui 的 Minecraft Server Manager](https://github.com/anefzaoui/minecraft-server-manager) 派生。面板使用本仓库的 CN 镜像，每台游戏服务器使用独立的 [itzg/minecraft-server](https://github.com/itzg/docker-minecraft-server) 容器。
 
-## 从零安装 v0.15.5
+## 从零安装
 
-适用于 Linux x86-64 和 ARM64。准备好 Bash、curl、Docker Engine 和 Docker Compose v2。下面的命令从本仓库的固定标签安装并启动面板，启用中国地区、简体中文和自动选源。无需预先克隆仓库。
+适用于 Linux x86-64 和 ARM64。准备好 Bash、curl、Docker Engine 和 Docker Compose v2。下面的命令使用 `main` 分支的安装脚本，默认拉取 `latest` 镜像并启动面板，启用中国地区、简体中文和自动选源。无需预先克隆仓库。
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/QGlint/minecraft-server-manager-cn/v0.15.5/deploy/install.sh | sudo bash -s -- --cn --bind 127.0.0.1
+curl -fsSL https://raw.githubusercontent.com/QGlint/minecraft-server-manager-cn/main/deploy/install.sh | sudo bash -s -- --cn --bind 127.0.0.1
 ```
 
 1. 在服务器本机打开 [http://127.0.0.1:25564](http://127.0.0.1:25564)。从其他设备管理时，可通过 SSH 转发端口，或将命令中的 `127.0.0.1` 换成服务器的局域网或 VPN 地址。
@@ -20,17 +20,29 @@ curl -fsSL https://raw.githubusercontent.com/QGlint/minecraft-server-manager-cn/
 
 > 面板可以通过 Docker 套接字管理宿主机。请限制管理入口的访问范围。省略 `--bind` 时安装脚本默认监听所有 IPv4 地址。
 
+### 通过 Tailscale 访问面板
+
+在已连接 Tailscale 的服务器上，可以改用以下命令。它只将面板端口 `25564` 绑定到本机的 Tailscale IPv4 地址，游戏端口保持原样。如果没有取得地址，安装不会继续。
+
+```bash
+TS_IP=$(tailscale ip -4) && [ -n "$TS_IP" ] && \
+  curl -fsSL https://raw.githubusercontent.com/QGlint/minecraft-server-manager-cn/main/deploy/install.sh | sudo bash -s -- --cn --bind "$TS_IP"
+```
+
+安装及升级时请使用相同的 `--bind` 参数。也可以直接指定宿主机地址，例如 `--bind 192.168.1.100`。
+
 ### 选择安装方式
 
 | 需要                         | 做法                                                                                                                    |
 | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | 自定义安装目录和端口         | 在上面的命令末尾追加 `--dir /srv/msm --port 25564`。默认目录为 `/opt/msm`。                                             |
+| 固定面板版本                 | 追加 `--tag v0.15.5`（示例）。不指定时默认拉取 `latest`。                                                               |
 | 使用国际模式                 | 省略 `--cn`，在面板中选择实际地区。如需始终使用原站，请选择「官方源」。                                                 |
 | 先检查配置再启动             | 追加 `--no-start`。检查安装目录中的 `.env` 和 `docker-compose.yml` 后，在该目录运行 `sudo docker compose up -d panel`。 |
 | 使用已有 Docker 环境         | 追加 `--skip-docker`。若 Docker 不可用，脚本会退出。默认情况下脚本会尝试安装 Docker。                                   |
 | 手动部署、离线导入或本地构建 | 参阅[中文部署指南](README.zh-CN.md)。                                                                                   |
 
-脚本优先拉取 `ghcr.io/qglint/minecraft-server-manager-cn:v0.15.5`。拉取失败时会检查本地同版本镜像，再尝试对应架构的发布包。发布包校验文件不可用时，可从同一标签的源码构建。国内模式下的游戏文件下载源和 Docker 镜像仓库分别配置。
+脚本优先拉取 `ghcr.io/qglint/minecraft-server-manager-cn:latest`。如果拉取失败，依次尝试本机同标签镜像、最新发布的离线镜像和从 `main` 源码构建。缓存镜像可能较旧，`main` 可能包含尚未发布的改动。指定版本后，备用下载也只使用该版本。国内模式下的游戏文件下载源和 Docker 镜像仓库分别配置。
 
 ## 如何选择整合包安装方式
 
@@ -73,7 +85,7 @@ sudo docker compose up -d panel
 | 项目                                                                                                                                     | 作者与贡献                                                                                                                                                                                                                               |
 | ---------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [Minecraft Server Manager](https://github.com/anefzaoui/minecraft-server-manager)                                                        | [Ahmed Nefzaoui（anefzaoui）](https://github.com/anefzaoui) 发起并维护的上游面板。感谢 Matt VerLee、doubleangels、pharomwinters、OwenWright8 等[上游贡献者](https://github.com/anefzaoui/minecraft-server-manager/graphs/contributors)。 |
-| [Minecraft Server Manager CN](https://github.com/QGlint/minecraft-server-manager-cn)                                                     | [QGlint](https://github.com/QGlint) 维护本分支，负责中国大陆网络适配、中文界面和服务端管理功能扩展。                                                                                                                                     |
+| [Minecraft Server Manager CN](https://github.com/QGlint/minecraft-server-manager-cn)                                                     | [QGlint](https://github.com/QGlint) 在本分支做了中国大陆网络适配的扩展。                                                                                                                                                                 |
 | [docker-minecraft-server](https://github.com/itzg/docker-minecraft-server) 与 [mc-image-helper](https://github.com/itzg/mc-image-helper) | [Geoff Bourne（itzg）](https://github.com/itzg) 与社区贡献者提供游戏镜像和安装工具。                                                                                                                                                     |
 | [BMCLAPI](https://bmclapidoc.bangbang93.com/) 与 [MCIM](https://www.mcimirror.top/)                                                      | 感谢 bangbang93、MCIM 团队及镜像节点维护者。                                                                                                                                                                                             |
 | [LittleSkin](https://littleskin.cn/) 与 [authlib-injector](https://github.com/yushijinhun/authlib-injector)                              | 感谢 LittleSkin 团队、yushijinhun 与相关贡献者提供外置认证服务和工具。                                                                                                                                                                   |

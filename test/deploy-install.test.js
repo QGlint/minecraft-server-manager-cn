@@ -209,6 +209,72 @@ test('CN first install persists locale and regional downloads, regular install s
   for (const value of ['MSM_REGION=CN', 'MSM_LANGUAGE=zh-CN', 'MSM_DOWNLOAD_SOURCE=auto'])
     assert.ok(initial.split('\n').includes(value));
   assert.doesNotMatch(sh('render_env /opt/msm'), /^MSM_REGION=/m);
-  const version = require('../package.json').version;
-  assert.equal(sh('printf "%s" "$CN_TAG"'), 'v' + version);
+});
+
+test('installer follows latest by default and accepts environment or CLI pins', () => {
+  assert.equal(sh('printf "%s" "$TAG"'), 'latest');
+  assert.equal(sh('MSM_TAG=v1.2.3 source ' + q(SCRIPT) + '; printf "%s" "$TAG"'), 'v1.2.3');
+  assert.equal(sh('parse_args --tag v1.2.4; printf "%s" "$TAG"'), 'v1.2.4');
+});
+
+// Keep the real checksum and archive checks. No network or Docker daemon required.
+function fallback(tag, mode) {
+  return shStatus(`
+    TAG=${q(tag)}
+    mode=${q(mode)}
+    docker() {
+      case "$1 $2" in
+        'image inspect') [ -f loaded ] ;;
+        'image load')
+          touch loaded
+          printf 'Loaded image: %s:v1.2.3\\n' "$IMAGE" ;;
+        *) echo "docker $*" ;;
+      esac
+    }
+    curl() {
+      local url="\${@: -3:1}" dest="\${@: -1}"
+      echo "$url"
+      case "$dest" in
+        checksum)
+          [ "$mode" != source ] || return 22
+          printf 'release' | sha256sum | cut -d' ' -f1 > checksum ;;
+        source.tar.gz)
+          mkdir snapshot
+          tar -czf "$dest" snapshot ;;
+        *) printf '%s' "$mode" > "$dest" ;;
+      esac
+    }
+    release_fallback amd64
+  `);
+}
+
+test('latest loads a verified versioned release and tags it for Compose', () => {
+  const result = fallback('latest', 'release');
+  assert.equal(result.status, 0, result.out);
+  assert.match(result.out, /releases\/latest\/download\/msm-cn-linux-amd64.tar.gz/);
+  assert.match(result.out, /docker image tag .*:v1\.2\.3 .*:latest/);
+  assert.doesNotMatch(result.out, /docker build/);
+  const pinned = fallback('v1.2.3', 'release');
+  assert.equal(pinned.status, 0, pinned.out);
+  assert.match(pinned.out, /releases\/download\/v1\.2\.3\//);
+  assert.doesNotMatch(pinned.out, /latest/);
+});
+
+test('invalid checksums and mismatched release tags stop the install', () => {
+  for (const result of [fallback('latest', 'corrupt'), fallback('v1.2.4', 'release')]) {
+    assert.equal(result.status, 1, result.out);
+    assert.doesNotMatch(result.out, /docker (build|image tag)/);
+  }
+});
+
+test('source fallback builds main for latest and keeps explicit versions pinned', () => {
+  for (const [tag, ref] of [
+    ['latest', 'heads/main'],
+    ['v1.2.3', 'tags/v1.2.3'],
+  ]) {
+    const result = fallback(tag, 'source');
+    assert.equal(result.status, 0, result.out);
+    assert.ok(result.out.includes('/tar.gz/refs/' + ref));
+    assert.ok(result.out.includes('-t ghcr.io/qglint/minecraft-server-manager-cn:' + tag + ' src'));
+  }
 });

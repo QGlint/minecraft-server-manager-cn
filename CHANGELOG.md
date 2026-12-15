@@ -7,6 +7,11 @@ its own dated entry.
 
 ## [Unreleased]
 
+## [0.15.6] - 2026-12-15
+
+- Use the main branch installer and the latest panel image by default. Keep release and source fallbacks aligned with explicit version pins.
+- Print the configured panel address after installation, including Tailscale and LAN addresses.
+
 ## [0.15.5] - 2026-12-15
 
 - Add a Chinese project homepage and a `--cn` first-install preset. Keep existing environment files on upgrades.

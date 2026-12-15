@@ -15,8 +15,7 @@
 
 set -euo pipefail
 
-INSTALL_SH_VERSION='1.2.0'
-CN_TAG='v0.15.5'
+INSTALL_SH_VERSION='1.3.0'
 CN_IMAGE='ghcr.io/qglint/minecraft-server-manager-cn'
 
 # ---------------------------------------------------------------------------
@@ -25,7 +24,7 @@ CN_IMAGE='ghcr.io/qglint/minecraft-server-manager-cn'
 DIR="${MSM_DIR:-/opt/msm}"
 PORT="${MSM_PORT:-25564}"
 BIND="${MSM_BIND:-0.0.0.0}"
-TAG="${MSM_TAG:-$CN_TAG}"
+TAG="${MSM_TAG:-latest}"
 IMAGE="${MSM_IMAGE:-$CN_IMAGE}"
 CONTAINER_NAME="${MSM_CONTAINER_NAME:-minecraft-server-manager}"
 CN_DEFAULTS=0
@@ -324,7 +323,8 @@ primary_address() {
 
 print_next_steps() {
   local address
-  address="$(primary_address)"
+  address="$BIND"
+  if [ "$address" = '0.0.0.0' ]; then address="$(primary_address)"; fi
   printf '\n%sMSM is up.%s\n\n' "$C_GREEN$C_BOLD" "$C_OFF"
   if [ "$BIND" = '127.0.0.1' ]; then
     info "The panel listens on 127.0.0.1:${PORT}. Point your reverse proxy at it."
@@ -359,33 +359,49 @@ print_next_steps() {
 
 # ---------------------------------------------------------------------------
 
-# Only this release's default image may fall back to the corresponding tag.
-# Never substitute an unrelated image or checkout for an administrator's pin.
+# Only our own image has matching release assets. Never substitute main for a pin.
 release_fallback() (
-  [ "$IMAGE" = "$CN_IMAGE" ] && [ "$TAG" = "$CN_TAG" ] || exit 1
+  [ "$IMAGE" = "$CN_IMAGE" ] || exit 1
   if $SUDO docker image inspect "$IMAGE:$TAG" >/dev/null 2>&1; then
-    info 'Using the locally loaded release image.'
+    warn "Using cached $IMAGE:$TAG after pull failed; it may be out of date."
     exit 0
   fi
   have_cmd curl || exit 1
-  local scratch filename url
+  local arch="$1" scratch filename url ref loaded release_tag
+  if [ "$TAG" = latest ]; then
+    url='https://github.com/QGlint/minecraft-server-manager-cn/releases/latest/download'
+    ref='heads/main'
+  else
+    [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+    url="https://github.com/QGlint/minecraft-server-manager-cn/releases/download/$TAG"
+    ref="tags/$TAG"
+  fi
   scratch="$(mktemp -d)" || exit 1
   trap 'rm -rf "$scratch"' EXIT
   cd "$scratch" || exit 1
-  filename="msm-cn-linux-$1.tar.gz"
-  url="https://github.com/QGlint/minecraft-server-manager-cn/releases/download/$CN_TAG"
+  filename="msm-cn-linux-$arch.tar.gz"
+  step "Looking for the $TAG release archive ($arch)."
   if curl -fsSL --connect-timeout 10 --max-time 45 "$url/$filename.sha256" -o checksum; then
-    step "Fetching the $1 release archive."
+    step "Fetching the $arch release archive."
     curl -fsSL --retry 2 --connect-timeout 15 --max-time 1800 --speed-limit 2048 --speed-time 30 "$url/$filename" -o "$filename" || exit 1
     [[ "$(cat checksum)" =~ ^[a-f0-9]{64}$ ]] || exit 1
     printf '%s  %s\n' "$(cat checksum)" "$filename" | sha256sum -c - || exit 1
-    $SUDO docker image load -i "$filename" || exit 1
+    # CI saves exactly one versioned image, even for releases/latest/download.
+    loaded="$($SUDO docker image load -i "$filename")" || exit 1
+    [[ "$loaded" = "Loaded image: $IMAGE:"* ]] || exit 1
+    release_tag="${loaded#"Loaded image: $IMAGE:"}"
+    [[ "$release_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+    if [ "$TAG" = latest ]; then
+      $SUDO docker image tag "$IMAGE:$release_tag" "$IMAGE:latest" || exit 1
+    else
+      [ "$release_tag" = "$TAG" ] || exit 1
+    fi
     $SUDO docker image inspect "$IMAGE:$TAG" >/dev/null || exit 1
     exit 0
   fi
   [ "${MSM_ALLOW_BUILD:-1}" = 1 ] || exit 1
-  warn "No published image available. Building the $CN_TAG archive locally with Docker."
-  curl -fsSL --http1.1 --retry 1 --connect-timeout 15 --max-time 240 --speed-limit 2048 --speed-time 30 "https://codeload.github.com/QGlint/minecraft-server-manager-cn/tar.gz/refs/tags/$CN_TAG" -o source.tar.gz || exit 1
+  warn "No published image available. Building refs/$ref locally with Docker."
+  curl -fsSL --http1.1 --retry 1 --connect-timeout 15 --max-time 240 --speed-limit 2048 --speed-time 30 "https://codeload.github.com/QGlint/minecraft-server-manager-cn/tar.gz/refs/$ref" -o source.tar.gz || exit 1
   mkdir src || exit 1
   tar --no-same-owner -xzf source.tar.gz --strip-components=1 -C src || exit 1
   $SUDO docker build --build-arg "NODE_IMAGE=${NODE_IMAGE:-node:24-alpine}" \

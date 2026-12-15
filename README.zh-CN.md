@@ -6,13 +6,17 @@
 
 ## 使用 CN 镜像安装
 
-在装有 Docker 和 Compose 的 Linux 主机上运行以下命令安装固定版本。默认目录为 `/opt/msm`，以下命令只监听 `127.0.0.1:25564`。如需远程访问，可使用 SSH 端口转发或指定受保护的局域网地址。省略 `--bind` 时脚本默认监听 `0.0.0.0:25564`。
+在装有 Docker 和 Compose 的 Linux 主机上运行以下命令安装面板。默认目录为 `/opt/msm`，以下命令只监听 `127.0.0.1:25564`。如需远程访问，可使用 SSH 端口转发或指定受保护的局域网地址。省略 `--bind` 时脚本默认监听 `0.0.0.0:25564`。
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/QGlint/minecraft-server-manager-cn/v0.15.5/deploy/install.sh | sudo bash -s -- --cn --bind 127.0.0.1
+curl -fsSL https://raw.githubusercontent.com/QGlint/minecraft-server-manager-cn/main/deploy/install.sh | sudo bash -s -- --cn --bind 127.0.0.1
 ```
 
-`--cn` 在首次生成的 `.env` 中写入 `MSM_REGION=CN`、`MSM_LANGUAGE=zh-CN` 和 `MSM_DOWNLOAD_SOURCE=auto`，已有配置保持不变。脚本先拉取 `ghcr.io/qglint/minecraft-server-manager-cn:v0.15.5`。拉取失败时，依次尝试本机同标签镜像、校验 SHA-256 的对应架构发布包、从 GitHub 下载同一标签源码压缩包并用 Docker 构建。最后一步需要能访问 codeload、Node 基础镜像和 npm 仓库，无需 Git。若不希望本机构建，可在执行脚本时设置 `MSM_ALLOW_BUILD=0`。游戏容器仍然使用 itzg 镜像。SELinux 强制模式下脚本生成的 Compose 会对面板容器使用 `label=disable`，请只安装可信版本。
+`--cn` 在首次生成的 `.env` 中写入 `MSM_REGION=CN`、`MSM_LANGUAGE=zh-CN` 和 `MSM_DOWNLOAD_SOURCE=auto`，已有配置保持不变。
+
+脚本先拉取 `ghcr.io/qglint/minecraft-server-manager-cn:latest`。拉取失败时，依次尝试本机同标签镜像、最新 Release 中带有 SHA-256 校验的对应架构镜像、从 GitHub 下载 `main` 源码压缩包并用 Docker 构建。镜像校验失败会停止安装。最后一步需要能访问 codeload、Node 基础镜像和 npm 仓库，无需 Git。若不希望本机构建，可在执行脚本时设置 `MSM_ALLOW_BUILD=0`。游戏容器仍然使用 itzg 镜像。SELinux 强制模式下脚本生成的 Compose 会对面板容器使用 `label=disable`，请只安装可信版本。
+
+默认安装和更新都使用 `latest`。若要锁定版本，可在命令末尾追加 `--tag v0.15.5`，对应的发布包和源码也会使用这个版本。使用 [Tailscale 监听](README.md#通过-tailscale-访问面板)或自定义地址时，重新安装或更新也要保留 `--bind`。
 
 ### 手动使用 Compose
 
@@ -127,7 +131,7 @@ docker run --rm --entrypoint cat itzg/minecraft-server:java17 /image/modrinth-ex
 mkdir -p output
 docker run --rm --user "$(id -u):$(id -g)" \
   -v "$PWD/modrinth.index.json:/index.json:ro,z" -v "$PWD/image-rules.json:/rules.json:ro,z" \
-  -v "$PWD/output:/out:z" "${PANEL_IMAGE:-ghcr.io/qglint/minecraft-server-manager-cn:v0.15.5}" \
+  -v "$PWD/output:/out:z" "${PANEL_IMAGE:-ghcr.io/qglint/minecraft-server-manager-cn:latest}" \
   node scripts/prepare-environment.js /index.json /out/prepared /rules.json
 ```
 
