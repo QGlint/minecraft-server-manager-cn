@@ -26,6 +26,7 @@ process.env.DATA_DIR = dir;
 process.env.MSM_DOWNLOAD_SOURCE = 'official';
 process.env.MSM_LANGUAGE = 'en';
 delete process.env.MC_IMAGE_REPO_CN;
+delete process.env.MC_IMAGE_REPO;
 delete process.env.MSM_REGION;
 delete process.env.PANEL_RELEASE_REPO;
 delete process.env.MSM_CACHE_DIR;

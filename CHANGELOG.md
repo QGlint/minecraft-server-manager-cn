@@ -7,6 +7,11 @@ its own dated entry.
 
 ## [Unreleased]
 
+## [0.15.8] - 2026-12-15
+
+- Let admins choose Docker Hub, GHCR, DaoCloud or a custom public mirror for game images. In China mode, automatic pulls try DaoCloud and fall back to GHCR and Docker Hub with the same Java tag.
+- Compare partial download timestamps at millisecond precision so that a write during a startup check counts as progress.
+
 ## [0.15.7] - 2026-12-15
 
 - Resolve unpinned NeoForge builds for a specific Minecraft version at startup in China mode. Prefer stable releases and use a beta when the version field is empty and only betas are available.

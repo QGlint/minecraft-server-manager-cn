@@ -18,6 +18,18 @@ curl -fsSL https://raw.githubusercontent.com/QGlint/minecraft-server-manager-cn/
 
 默认安装和更新都使用 `latest`。若要锁定版本，可在命令末尾追加 `--tag v0.15.5`，对应的发布包和源码也会使用这个版本。使用 [Tailscale 监听](README.md#通过-tailscale-访问面板)或自定义地址时，重新安装或更新也要保留 `--bind`。
 
+### 游戏服务器 Docker 镜像源
+
+在「设置 → 下载源」中选择游戏镜像源，点击「保存下载源」。页面显示保存后的首选仓库。只有管理员可以修改。保存无需重启 Docker，也不会重建现有实例。下次创建、重建或检查更新时使用新设置。
+
+- **自动**　地区为中国且下载源为自动，或手动选择 BMCLAPI 时，优先用 [DaoCloud 公共镜像站](https://github.com/DaoCloud/public-image-mirror)。拉取失败时依次尝试 GHCR 和 Docker Hub 的同一个 Java 标签。其他下载模式默认使用 Docker Hub。创建和重建会先复用本机可用的镜像。
+- **Docker Hub**　使用 `itzg/minecraft-server`，Docker 守护进程配置的加速器仍然生效。
+- **GHCR**　使用 `ghcr.io/itzg/minecraft-server`。如果公共镜像站同步延迟，可直接切换至此仓库。
+- **DaoCloud**　指定 `docker.m.daocloud.io/itzg/minecraft-server`。公共镜像站有白名单和限流，标签同步可能延迟。
+- **自定义**　填写可信的公网 HTTPS 镜像站域名或路径前缀，例如 `registry.example.org/docker.io`。面板自动追加 `/itzg/minecraft-server` 和 Java 标签。不要填写凭据或端口。手动选择时只使用所选仓库。
+
+部署配置中的 `MC_IMAGE_REPO` 优先级最高，设置后面板选择框只读。`MC_IMAGE_REPO_CN` 仅在国内自动模式下替代内置 DaoCloud 选项。显式配置的仓库不会自动切换。该设置不修改宿主机 Docker 配置，也不影响 MSM 面板使用的 GHCR 镜像或模组下载。
+
 ### 国内模式下的 NeoForge 选版
 
 选择具体的 Minecraft 版本后，NeoForge 版本可以留空。启动时，面板从镜像的 Maven 版本列表选择匹配的最新正式版。如果该 Minecraft 版本只有测试版，就选择最新 Beta。面板会在控制台显示选中的版本，校验安装器后交给 itzg。自动选择不会写回实例配置。

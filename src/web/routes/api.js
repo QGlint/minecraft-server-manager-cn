@@ -714,21 +714,49 @@ router.get(
   asyncHandler(async (req, res) => {
     const { mode, base, mirror, modMirror } = downloadSources.policy();
     const cache = await require('../../services/downloads/cache').summary();
-    res.json({ ok: true, mode, base, mirror, modMirror, cache, ...downloadSources.diagnostics() });
+    const image = require('../../docker/images').imageSource();
+    res.json({ ok: true, mode, base, mirror, modMirror, image, cache, ...downloadSources.diagnostics() });
   })
 );
 router.post(
   '/settings/downloads',
   requireRoleKeys('admin'),
   asyncHandler(async (req, res) => {
-    const { mode, base, modMirror } = z
-      .object({ mode: z.string(), modMirror: z.string().max(512).optional(), base: z.string().max(512).optional() })
+    const { mode, base, modMirror, image } = z
+      .object({
+        mode: z.string(),
+        modMirror: z.string().max(512).optional(),
+        base: z.string().max(512).optional(),
+        image: z
+          .object({
+            mode: z.enum(['auto', 'hub', 'ghcr', 'daocloud', 'custom']),
+            registry: z.string().trim().max(240).optional(),
+          })
+          .optional(),
+      })
       .parse(req.body);
     const source = downloadSources.validateSource(mode, base);
     if (source.base) await require('../../utils/urlGuard').assertPublicUrl(source.base);
     if (modMirror) {
       source.modMirror = downloadSources.validateSource('custom', modMirror).base;
       await require('../../utils/urlGuard').assertPublicUrl(source.modMirror);
+    }
+    if (image?.mode === 'custom') {
+      const registry = (image.registry || '')
+        .replace(/^https:\/\//, '')
+        .replace(/\/$/, '')
+        .replace(/\/itzg\/minecraft-server$/, '');
+      // Public HTTPS Docker Hub proxies only. The server chooses the repository
+      // and Java tag; no auth, query strings or Docker daemon settings here.
+      if (!/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?:\/[a-z0-9]+(?:[._-][a-z0-9]+)*)*$/.test(registry))
+        throw httpError(400, 'Enter a public registry hostname without credentials, ports or image tags.');
+      await require('../../utils/urlGuard').assertPublicUrl('https://' + registry);
+      source.image = { mode: 'custom', registry };
+    } else if (image) {
+      source.image = { mode: image.mode };
+    } else {
+      // Older clients save the other download preferences independently.
+      source.image = settingsService.get('downloadSource')?.image;
     }
     settingsService.set('downloadSource', source);
     res.json({ ok: true });

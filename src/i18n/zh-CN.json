@@ -1,4 +1,11 @@
 {
+  "Docker image source for game servers": "游戏服务器 Docker 镜像源",
+  "Automatic by download mode": "自动（跟随下载模式）",
+  "Custom Docker Hub mirror": "自定义 Docker Hub 镜像源",
+  "Docker registry": "镜像仓库地址",
+  "Current repository": "当前镜像仓库",
+  "Enter a public registry hostname without credentials, ports or image tags.": "请输入公网镜像仓库域名，不要包含凭据、端口或镜像标签。",
+  "Automatic tries DaoCloud in China mode, then GHCR and Docker Hub. Mirrors can lag behind upstream. Only use mirrors you trust. This affects game images only.": "国内自动模式优先使用 DaoCloud，失败后依次尝试 GHCR 和 Docker Hub。镜像同步可能有延迟。仅影响游戏镜像，请只添加可信的镜像源。",
   "Single-server mode is active": "当前为单开模式",
   "{current} is active. How do you want to start {target}?": "「{current}」正在运行。要如何启动「{target}」？",
   "Multi-server mode saves and restarts the current server on its original port, then starts both with their saved limits.": "切换多开会保存并重启当前服，恢复各自的端口和内存配置，两台服同时运行。",

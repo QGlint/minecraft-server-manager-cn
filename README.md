@@ -44,6 +44,10 @@ TS_IP=$(tailscale ip -4) && [ -n "$TS_IP" ] && \
 
 脚本优先拉取 `ghcr.io/qglint/minecraft-server-manager-cn:latest`。如果拉取失败，依次尝试本机同标签镜像、最新发布的离线镜像和从 `main` 源码构建。缓存镜像可能较旧，`main` 可能包含尚未发布的改动。指定版本后，备用下载也只使用该版本。国内模式下的游戏文件下载源和 Docker 镜像仓库分别配置。
 
+### 游戏服务器 Docker 镜像源
+
+管理员可在「设置 → 下载源 → 游戏服务器 Docker 镜像源」选择自动、Docker Hub、GHCR、DaoCloud，或填写可信的 Docker Hub 镜像站域名。中国地区的自动模式会优先复用本机镜像，缺少镜像时依次尝试 DaoCloud、GHCR 和 Docker Hub。镜像同步可能延迟。[查看仓库优先级和自定义示例](README.zh-CN.md#游戏服务器-docker-镜像源)。
+
 ## 如何选择整合包安装方式
 
 | 你的目标                             | 面板操作                                                    | 会取得哪些文件                                                                                 |

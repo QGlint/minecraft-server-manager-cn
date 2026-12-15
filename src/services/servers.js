@@ -389,7 +389,8 @@ async function createServerImpl(
 
     const image = resolveImage(server, { javaTagHint });
     onProgress(`Pulling image ${image} (first time can take a few minutes)…`);
-    await images.ensureImage(image, ({ current, total }) => {
+    const effectiveImage = await images.ensureImage(image, ({ current, total, fallback }) => {
+      if (fallback) onProgress(`Pulling image ${fallback} (first time can take a few minutes)…`);
       if (total) onProgress(`Downloading image: ${Math.round((current / total) * 100)}%…`);
     });
 
@@ -397,7 +398,7 @@ async function createServerImpl(
     onProgress('Creating container…');
     const containerId = await containers.createContainer({
       serverId: id,
-      image,
+      image: effectiveImage || image,
       env,
       dataDir: dataPath('servers', id),
       ports: { game: server.port_game, rcon: server.port_rcon, bedrock: server.port_bedrock },
@@ -500,7 +501,7 @@ async function ensureOwnership(id) {
     return; // no data dir yet
   }
   if (st.uid === ids.uid && st.gid === ids.gid) return; // already ours - fast path
-  await containers.chownDataDir(dir, resolveImage(mustGet(id)), ids.uid, ids.gid);
+  await containers.chownDataDir(dir, await images.localRef(resolveImage(mustGet(id))), ids.uid, ids.gid);
 }
 
 /**
@@ -641,11 +642,11 @@ async function buildContainer(server, ports) {
   server = single.runtime(server);
   const id = server.id;
   const image = resolveImage(server);
-  await images.ensureImage(image);
+  const effectiveImage = await images.ensureImage(image);
   const env = assembleEnv(server);
   const containerSpec = {
     serverId: id,
-    image,
+    image: effectiveImage || image,
     env,
     dataDir: dataPath('servers', id),
     ports: { game: single.gamePort(ports.game), rcon: ports.rcon, bedrock: server.port_bedrock },
@@ -1062,7 +1063,7 @@ async function deleteServerImpl(id, { actor = 'system', keepWorld = true, keepBa
       // panel runs as a different host user it can't delete them (EACCES/EPERM);
       // fall back to a root container that removes the directory for us.
       if (err.code === 'EACCES' || err.code === 'EPERM') {
-        await containers.removeDataDir(dir, resolveImage(server));
+        await containers.removeDataDir(dir, await images.localRef(resolveImage(server)));
         await fsp.rm(dir, { recursive: true, force: true }); // no-op if the container cleared it
       } else {
         throw err;
@@ -1158,8 +1159,12 @@ const STARTUP_STALL_MS = 10 * 60_000;
 // A slow pack can spend longer than the watchdog window on a single file.
 // Count completed transfers and bytes written, never repeated retry notices.
 async function recentDownload(id, tail) {
-  const now = Date.now();
-  const recent = (time) => time <= now && time > now - STARTUP_STALL_MS;
+  const recent = (time) => {
+    // stat.mtimeMs can include fractions. Compare at Date.now() precision,
+    // after the asynchronous stat, so a write during the scan also counts.
+    const age = Date.now() - Math.floor(time);
+    return age >= 0 && age < STARTUP_STALL_MS;
+  };
   for (const line of tail.split('\n')) {
     if (
       /mc-image-helper.*Downloaded |\[MSM\] (?:Verified |.*\d MiB)/.test(line) &&

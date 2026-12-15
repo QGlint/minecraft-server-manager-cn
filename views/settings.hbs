@@ -81,11 +81,24 @@
             <option value="custom">Custom mirror</option>
           </select>
           <input type="url" class="input hidden" id="mirror-url" aria-label="Mirror URL" placeholder="https://mirror.example.org">
-          <button class="btn" id="download-save" disabled>Save download source</button>
         </div>
         <label for="mod-mirror" class="label mt-2">Optional mod file mirror (China mode)</label>
         <input type="url" class="input" id="mod-mirror" placeholder="https://mirror.example.org/downloads">
         <p class="help">Checks verified files by digest before public mirrors. Leave blank for automatic selection.</p>
+        <label class="label mt-3" for="game-image-source">Docker image source for game servers</label>
+        <div class="flex flex-wrap gap-2">
+          <select class="input max-w-sm" id="game-image-source" data-native>
+            <option value="auto">Automatic by download mode</option>
+            <option value="hub">Docker Hub</option>
+            <option value="ghcr">GitHub Container Registry (GHCR)</option>
+            <option value="daocloud">DaoCloud</option>
+            <option value="custom">Custom Docker Hub mirror</option>
+          </select>
+          <input type="text" class="input hidden" id="game-image-registry" aria-label="Docker registry" spellcheck="false" placeholder="registry.example.org">
+        </div>
+        <p class="help">Automatic tries DaoCloud in China mode, then GHCR and Docker Hub. Mirrors can lag behind upstream. Only use mirrors you trust. This affects game images only.</p>
+        <p class="help break-all" id="game-image-active" aria-live="polite"></p>
+        <button class="btn mt-2" id="download-save" disabled>Save download source</button>
         <p id="download-status" class="help break-words" aria-live="polite"></p>
         <p class="help">Automatic uses BMCLAPI in mainland China. Mirrors must support BMCLAPI paths. Unsupported resources use their original sources.</p>
       </div>

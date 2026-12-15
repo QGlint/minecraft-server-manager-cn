@@ -171,22 +171,22 @@ async function checkAll({ actor = 'scheduler' } = {}) {
       if (status.exists && status.imageId) {
         const ref = serversService.resolveImage(server);
         if (!imageIdCache.has(ref)) {
-          await images.pullImage(ref).catch((err) =>
+          const pulled = await images.pullImage(ref).catch((err) =>
             logger.debug('Pulling an image during the update check failed.', {
               ref,
               err: serializeError(err, { includeStack: false }),
             })
           );
-          imageIdCache.set(ref, await images.imageId(ref));
+          imageIdCache.set(ref, { id: await images.imageId(pulled || ref), name: pulled || ref });
         }
-        const latestId = imageIdCache.get(ref);
+        const { id: latestId, name } = imageIdCache.get(ref);
         const isNew = Boolean(latestId) && latestId !== status.imageId;
-        upsertCheck('image', server.id, status.imageId, { isNew, latestId, latestName: ref, changelogUrl: null });
+        upsertCheck('image', server.id, status.imageId, { isNew, latestId, latestName: name, changelogUrl: null });
         if (isNew && !quiet && !isUpdateIgnored('image', server.id, latestId))
           findings.push({
             server: server.display_name,
             kind: 'image',
-            subject: ref,
+            subject: name,
             current: shortId(status.imageId),
             latest: shortId(latestId),
           });

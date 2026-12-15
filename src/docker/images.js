@@ -9,14 +9,32 @@ const config = require('../config');
 
 // Overridable via MC_IMAGE_REPO for a private mirror / air-gapped registry.
 const IMAGE_REPO = config.mcImageRepo;
+const GHCR_REPO = 'ghcr.io/itzg/minecraft-server';
+const DAO_REPO = 'docker.m.daocloud.io/itzg/minecraft-server';
+
+function imageSource() {
+  const source = require('../services/settings').get('downloadSource')?.image || { mode: 'auto' };
+  const fixed = process.env.MC_IMAGE_REPO?.trim();
+  const regional = process.env.MC_IMAGE_REPO_CN?.trim();
+  if (fixed) return { ...source, repo: fixed, fixed: true };
+  if (source.mode === 'custom') return { ...source, repo: source.registry + '/itzg/minecraft-server' };
+  if (source.mode === 'ghcr') return { ...source, repo: GHCR_REPO };
+  if (source.mode === 'daocloud') return { ...source, repo: DAO_REPO };
+  if (source.mode === 'auto' && require('../services/downloads/sources').policy().domestic)
+    return { ...source, repo: regional || DAO_REPO, fallback: !regional };
+  return { ...source, repo: IMAGE_REPO };
+}
 
 function imageRef(javaTag) {
-  const regional = process.env.MC_IMAGE_REPO_CN?.trim();
-  const repo =
-    !process.env.MC_IMAGE_REPO?.trim() && regional && require('../services/downloads/sources').policy().domestic
-      ? regional
-      : IMAGE_REPO;
-  return `${repo}:${javaTag || 'latest'}`;
+  return `${imageSource().repo}:${javaTag || 'latest'}`;
+}
+
+// Only automatic DaoCloud selection may fall back. Never redirect a private
+// registry or operator pin, or tag third-party content as a Docker Hub image.
+function candidates(ref) {
+  if (!ref.startsWith(DAO_REPO + ':') || !imageSource().fallback) return [ref];
+  const tag = ref.slice(DAO_REPO.length);
+  return [ref, GHCR_REPO + tag, IMAGE_REPO + tag];
 }
 
 async function imageExists(ref) {
@@ -33,7 +51,7 @@ async function imageExists(ref) {
  * Pull an image, invoking onProgress({status, layers, done}) as layers move.
  * Resolves when the pull completes.
  */
-function pullImage(ref, onProgress = () => {}) {
+function pullFrom(ref, onProgress = () => {}) {
   const docker = getDocker();
   return new Promise((resolve, reject) => {
     docker.pull(ref, (err, stream) => {
@@ -57,8 +75,34 @@ function pullImage(ref, onProgress = () => {}) {
   });
 }
 
+async function pullImage(ref, onProgress) {
+  const refs = candidates(ref);
+  for (const [index, target] of refs.entries()) {
+    try {
+      await pullFrom(target, onProgress);
+      return target;
+    } catch (err) {
+      const fallback = refs[index + 1];
+      if (!fallback) throw err;
+      require('../logger')('images').warn('Game image pull failed. Trying next registry.', { target, fallback });
+      onProgress?.({ fallback, current: 0, total: 0 });
+    }
+  }
+}
+
+async function cachedImage(ref) {
+  for (const candidate of candidates(ref)) {
+    if (await imageExists(candidate)) return candidate;
+  }
+}
+
+async function localRef(ref) {
+  if (!ref.startsWith(DAO_REPO + ':')) return ref;
+  return (await cachedImage(ref)) || ref;
+}
+
 async function ensureImage(ref, onProgress) {
-  if (!(await imageExists(ref))) await pullImage(ref, onProgress);
+  return (await cachedImage(ref)) || pullImage(ref, onProgress);
 }
 
 /**
@@ -70,11 +114,13 @@ async function ensureImage(ref, onProgress) {
  */
 async function imageId(ref) {
   try {
-    const info = await getDocker().getImage(ref).inspect();
+    const info = await getDocker()
+      .getImage(await localRef(ref))
+      .inspect();
     return info.Id || null;
   } catch {
     return null;
   }
 }
 
-module.exports = { IMAGE_REPO, imageRef, imageExists, pullImage, ensureImage, imageId };
+module.exports = { IMAGE_REPO, imageSource, imageRef, localRef, imageExists, pullImage, ensureImage, imageId };

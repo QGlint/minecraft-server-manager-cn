@@ -131,3 +131,36 @@ test('reset drops the overrides back to the built-ins', async () => {
   const wizardPage = await app.req('GET', '/servers/new', { cookie });
   assert.match(wizardPage.text, new RegExp(`value="${config.defaults.heapMb}"[^>]*data-out="wz-ram-out"`));
 });
+
+test('only admins can configure a public game registry and older clients preserve it', async (t) => {
+  const endpoint = '/api/settings/downloads';
+  const save = (image, auth = cookie) => app.req('POST', endpoint, { cookie: auth, body: { mode: 'auto', image } });
+  const read = async () => (await app.req('GET', endpoint, { cookie })).json.image;
+  t.after(() => settings.remove('downloadSource'));
+  for (const auth of [operatorCookie, viewerCookie]) assert.equal((await save({ mode: 'hub' }, auth)).status, 403);
+  assert.equal((await save({ mode: 'ghcr' })).status, 200);
+  assert.equal((await read()).repo, 'ghcr.io/itzg/minecraft-server');
+  assert.equal((await save({ mode: 'daocloud' })).status, 200);
+  assert.equal((await read()).repo, 'docker.m.daocloud.io/itzg/minecraft-server');
+  for (const registry of [
+    'http://mirror.example',
+    'localhost',
+    '127.0.0.1',
+    'user:pass@mirror.example',
+    'mirror.example/../x',
+    'mirror.example:123',
+    'mirror.example:latest',
+  ])
+    assert.equal((await save({ mode: 'custom', registry })).status, 400, registry);
+  const guard = require('../src/utils/urlGuard');
+  const checked = t.mock.method(guard, 'assertPublicUrl', async () => {});
+  assert.equal(
+    (await save({ mode: 'custom', registry: 'https://mirror.example/docker.io/itzg/minecraft-server/' })).status,
+    200
+  );
+  assert.equal(checked.mock.calls[0].arguments[0], 'https://mirror.example/docker.io');
+  assert.equal((await save(undefined)).status, 200);
+  assert.equal((await read()).repo, 'mirror.example/docker.io/itzg/minecraft-server');
+  assert.equal((await save({ mode: 'hub' })).status, 200);
+  assert.equal((await read()).repo, 'itzg/minecraft-server');
+});

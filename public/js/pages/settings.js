@@ -93,21 +93,32 @@ function init() {
     for (const { host, until } of data.throttled)
       parts.push(host + ' ' + t('Retry after') + ' ' + new Date(until).toLocaleString());
     document.getElementById('download-status').textContent = parts.join(' · ');
+    document.getElementById('game-image-active').textContent =
+      (data.image.fixed ? 'MC_IMAGE_REPO' : t('Current repository')) + ' · ' + data.image.repo;
     return data;
   }
   const source = document.getElementById('download-source');
   if (source) {
     const base = document.getElementById('mirror-url');
     const modMirror = document.getElementById('mod-mirror');
+    const image = document.getElementById('game-image-source');
+    const registry = document.getElementById('game-image-registry');
     const save = document.getElementById('download-save');
-    const toggle = () => base.classList.toggle('hidden', source.value !== 'custom');
+    const toggle = () => {
+      base.classList.toggle('hidden', source.value !== 'custom');
+      registry.classList.toggle('hidden', image.disabled || image.value !== 'custom');
+    };
     source.addEventListener('change', toggle);
+    image.addEventListener('change', toggle);
     downloadStatus()
       .then((data) => {
         if (!data.ok) throw new Error();
         source.value = data.mode;
         base.value = data.base;
         modMirror.value = data.modMirror || '';
+        image.value = data.image.mode;
+        image.disabled = Boolean(data.image.fixed);
+        registry.value = data.image.registry || '';
         toggle();
         save.disabled = false;
       })
@@ -117,6 +128,7 @@ function init() {
         mode: source.value,
         base: base.value.trim(),
         modMirror: modMirror.value.trim(),
+        image: image.disabled ? undefined : { mode: image.value, registry: registry.value.trim() },
       });
       if (res?.ok) {
         toast('Download source saved.');

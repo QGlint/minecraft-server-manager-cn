@@ -114,8 +114,16 @@ test('a pack only stays in starting while downloads make recent progress', async
   const file = dataPath('servers', id, 'mods', 'large.jar.download');
   fs.writeFileSync(file, 'partial');
   t.after(() => fs.rmSync(file, { force: true }));
+  const now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const fraction = (now + 0.75) / 1000;
+  fs.utimesSync(file, fraction, fraction);
   await servers.refreshStatuses();
   assert.equal(state(), 'starting');
+  const future = new Date(now + 60_000);
+  fs.utimesSync(file, future, future);
+  await servers.refreshStatuses();
+  assert.equal(state(), 'stalled');
   fs.utimesSync(file, old, old);
   await servers.refreshStatuses();
   assert.equal(state(), 'stalled');
