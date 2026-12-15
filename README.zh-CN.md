@@ -18,6 +18,12 @@ curl -fsSL https://raw.githubusercontent.com/QGlint/minecraft-server-manager-cn/
 
 默认安装和更新都使用 `latest`。若要锁定版本，可在命令末尾追加 `--tag v0.15.5`，对应的发布包和源码也会使用这个版本。使用 [Tailscale 监听](README.md#通过-tailscale-访问面板)或自定义地址时，重新安装或更新也要保留 `--bind`。
 
+### 国内模式下的 NeoForge 选版
+
+选择具体的 Minecraft 版本后，NeoForge 版本可以留空。启动时，面板从镜像的 Maven 版本列表选择匹配的最新正式版。如果该 Minecraft 版本只有测试版，就选择最新 Beta。面板会在控制台显示选中的版本，校验安装器后交给 itzg。自动选择不会写回实例配置。
+
+如需限制版本范围，填写 `latest` 仅选正式版，填写 `beta` 仅选测试版，也可以指定完整版本号。自定义安装器仍由 itzg 处理。
+
 ### 手动使用 Compose
 
 此方式需要可拉取的镜像或本地导入的镜像。在新目录下载 Compose 文件，也可以直接复制该文件到目标机。首次运行以下命令会创建数据目录和配置文件。已有部署请保留原有配置和数据路径。

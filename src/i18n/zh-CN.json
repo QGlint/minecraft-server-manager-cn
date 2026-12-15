@@ -2074,7 +2074,7 @@
   "The Minecraft version to install, e.g. 1.20.4, or LATEST / SNAPSHOT to track a channel. With LATEST or SNAPSHOT, restarting the server upgrades it when a newer version is out.": "要安装的 Minecraft 版本，例如 1.20.4。LATEST 跟踪最新正式版。",
   "The Modpack's Version": "整合包指定版本",
   "The Modrinth modpack has no pinned version (MODRINTH_VERSION): the container would install the newest pack version on every start.": "Modrinth 整合包 没有被封装的版本(MODRICH_VERSION):容器每次启动时都会安装最新的包版本。",
-  "The NeoForge loader version: a specific version, \"latest\", or \"beta\". When empty, the latest non-beta version for your Minecraft version is used.": "指定 NeoForge 版本，或使用 latest、beta。请确认与 Minecraft 版本匹配。",
+  "The NeoForge loader version: a specific version, \"latest\", or \"beta\". Leave empty to prefer stable builds. In China mode, automatic selection uses a beta if no stable build exists.": "可指定版本号，或用 latest 只选正式版、beta 只选测试版。留空时优先选择正式版，国内模式下没有正式版时自动选择测试版。",
   "The Nether": "内特",
   "The amount of RAM Minecraft itself may use.": "RAM Minecraft本身可能使用的数量。",
   "The analysis could not be completed. Please try again.": "分析无法完成。 请再试一次。",

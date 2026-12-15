@@ -41,6 +41,34 @@ const known = new Map([
   ],
 ]);
 
+// Leave legacy Forge coordinates and operator-supplied installers to itzg.
+function automaticNeoForge(env) {
+  return (
+    env.TYPE === 'NEOFORGE' &&
+    env.VERSION !== '1.20.1' &&
+    Boolean(neoforgePrefix(env.VERSION)) &&
+    /^(latest|beta)?$/i.test(env.NEOFORGE_VERSION || '') &&
+    !env.NEOFORGE_INSTALLER &&
+    !env.NEOFORGE_INSTALLER_URL
+  );
+}
+
+async function resolveNeoForge(env, log) {
+  const channel = (env.NEOFORGE_VERSION || '').toLowerCase();
+  log('Resolving NeoForge for Minecraft ' + env.VERSION);
+  // Use the full list: the dropdown can truncate stable builds behind newer betas.
+  const builds = await require('../loaderVersions').neoforgeBuilds(env.VERSION);
+  const stable = builds.find(({ version }) => /^\d+(?:\.\d+){2,3}$/.test(version));
+  const beta = builds.find(({ version }) => /^\d+(?:\.\d+){2,3}-beta$/.test(version));
+  const selected = channel === 'beta' ? beta : channel === 'latest' ? stable : stable || beta;
+  if (!selected) {
+    log('No matching NeoForge build in the mirror index. Using the image installer.');
+    return;
+  }
+  log('Resolved NeoForge ' + selected.version + ' for Minecraft ' + env.VERSION);
+  return installerSpec({ ...env, NEOFORGE_VERSION: selected.version });
+}
+
 function installerSpec(env) {
   const { TYPE: type, VERSION: mc } = env;
   if (!['NEOFORGE', 'FORGE'].includes(type) || !/^\d+\.\d+(?:\.\d+)?$/.test(mc)) return;
@@ -181,7 +209,15 @@ async function prepare(server, env, onProgress = (_msg) => {}) {
   const binds = [];
   if (!source.mirror || env.MODPACK_PLATFORM || env.GENERIC_PACK || env.VERSION_FROM_MODRINTH_PROJECTS) return binds;
   const mc = env.VERSION;
-  const spec = installerSpec(env);
+  let spec = installerSpec(env);
+  if (source.domestic && automaticNeoForge(env)) {
+    try {
+      spec = await resolveNeoForge(env, onProgress);
+    } catch (err) {
+      onProgress('NeoForge version lookup failed. Using the image installer (' + (err.code || err.name) + ')');
+    }
+    if (sources.tracking.getStore()?.current() === false) return binds;
+  }
   const release = /^(?:1\.(?:1[89]|2\d)|[2-9]\d\.\d+)(?:\.\d+)?$/.test(mc);
   const vanilla = release && env.TYPE === 'VANILLA' && !env.CUSTOM_SERVER && !env.CUSTOM_JAR_EXEC;
   const fabric =
@@ -292,4 +328,4 @@ async function prepare(server, env, onProgress = (_msg) => {}) {
   return binds;
 }
 
-module.exports = { prepare, installerSpec, libraries, seed };
+module.exports = { prepare, installerSpec, automaticNeoForge, libraries, seed };

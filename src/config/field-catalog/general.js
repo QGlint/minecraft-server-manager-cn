@@ -163,7 +163,7 @@ module.exports = [
     key: 'NEOFORGE_VERSION',
     scope: 'env',
     label: 'NeoForge version',
-    help: 'The NeoForge loader version: a specific version, "latest", or "beta". When empty, the latest non-beta version for your Minecraft version is used.',
+    help: 'The NeoForge loader version: a specific version, "latest", or "beta". Leave empty to prefer stable builds. In China mode, automatic selection uses a beta if no stable build exists.',
     type: 'text',
     mode: 'advanced',
     section: 'flavor',

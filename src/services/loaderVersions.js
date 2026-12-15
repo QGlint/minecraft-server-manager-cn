@@ -9,7 +9,7 @@
 // chosen build maps to the itzg env var:
 //   fabric → FABRIC_LOADER_VERSION   quilt → QUILT_LOADER_VERSION
 //   neoforge → NEOFORGE_VERSION      forge → FORGE_VERSION
-// An empty version means "don't pin" - let the image resolve the latest itself.
+// An empty version means "don't pin". Resolve it at launch, never at creation.
 
 const path = require('node:path');
 const sources = require('./downloads/sources');
@@ -367,5 +367,6 @@ module.exports = {
   compareBuilds,
   envKeyFor,
   neoforgePrefix,
+  neoforgeBuilds,
   parseForgeMaven,
 };

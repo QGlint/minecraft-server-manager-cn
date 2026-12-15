@@ -7,6 +7,11 @@ its own dated entry.
 
 ## [Unreleased]
 
+## [0.15.7] - 2026-12-15
+
+- Resolve unpinned NeoForge builds for a specific Minecraft version at startup in China mode. Prefer stable releases and use a beta when the version field is empty and only betas are available.
+- Stage the verified installer through the existing mirror cache without changing saved version pins or custom installers.
+
 ## [0.15.6] - 2026-12-15
 
 - Use the main branch installer and the latest panel image by default. Keep release and source fallbacks aligned with explicit version pins.

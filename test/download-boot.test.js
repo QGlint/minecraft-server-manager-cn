@@ -191,3 +191,56 @@ test('release fallback uses pinned filenames and rejects unsafe or mismatched en
   });
   assert.deepEqual(await mr.clientFiles({ MODRINTH_VERSION: 'build001' }), ['mods/client.jar']);
 });
+
+test('domestic NeoForge without a pin prepares a verified installer at startup even without an agent', async (t) => {
+  const id = 'srv_auto_neo';
+  const env = { TYPE: 'NEOFORGE', VERSION: '26.4' };
+  t.after(() => boot.clean(id));
+  settings.set('downloadSource', { mode: 'official' });
+  assert.equal(boot.plan({ id, env }, { ...env }), null);
+  settings.set('downloadSource', { mode: 'bmclapi' });
+  t.after(() => settings.set('downloadSource', { mode: 'official' }));
+  for (const override of [
+    { NEOFORGE_INSTALLER: '/data/my.jar' },
+    { NEOFORGE_INSTALLER_URL: 'https://example.org/my.jar' },
+    { VERSION: 'LATEST' },
+  ])
+    assert.equal(boot.plan({ id, env }, { ...env, ...override }), null);
+  const jar = await require('./helpers/zipfix').buildZip(dataPath('neo-installer.jar'), {
+    'install_profile.json': JSON.stringify({ minecraft: '26.4' }),
+    'version.json': JSON.stringify({ inheritsFrom: '26.4' }),
+  });
+  const hash = require('node:crypto').createHash('sha256').update(fs.readFileSync(jar)).digest('hex');
+  const requests = [];
+  t.mock.method(require('../src/services/downloads/sources'), 'request', async (url, opts, consume) => {
+    requests.push(opts.mirrorPath || url);
+    if (opts.mirrorPath)
+      return consume(
+        new Response(
+          '<metadata><version>26.4.0.9-beta</version><version>26.4.0.32-beta</version><version>26.4.0.33+pre-1</version><version>26.4.1.50</version></metadata>'
+        ),
+        true
+      );
+    if (url.endsWith('.sha1')) throw Error('official Maven offline');
+    return consume(new Response(hash));
+  });
+  const files = [];
+  t.mock.method(cache, 'artifact', async (input) => {
+    files.push(input);
+    return jar;
+  });
+  const plan = boot.plan({ id, env }, env);
+  assert.equal(plan.label, 'game');
+  assert.deepEqual(requests, []);
+  await boot.run(id, { Labels: { [boot.LABEL]: plan.label }, Env: ['TYPE=NEOFORGE', 'VERSION=26.4'] });
+  assert.equal(requests[0], '/maven/net/neoforged/neoforge/maven-metadata.xml');
+  assert.match(requests[2], /^https:\/\/maven\.creeperhost\.net\/.*\.sha256$/);
+  assert.equal(files[0].digest, hash);
+  assert.equal(
+    files[0].mirrorPath,
+    '/maven/net/neoforged/neoforge/26.4.0.32-beta/neoforge-26.4.0.32-beta-installer.jar'
+  );
+  assert.equal(env.NEOFORGE_VERSION, undefined);
+  assert.ok(fs.existsSync(path.join(boot.stage(id), 'installer.jar')));
+  assert.ok(fs.existsSync(path.join(boot.stage(id), 'ready')));
+});

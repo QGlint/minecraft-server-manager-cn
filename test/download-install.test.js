@@ -136,3 +136,33 @@ test('domestic installs can check the installer against an independent SHA-256 w
   assert.equal(captured[0].url, 'https://maven.neoforged.net/releases/' + coord);
   assert.equal(captured[1].digest, expected);
 });
+
+test('NeoForge auto prefers stable, respects explicit channels and never overrides custom installers', async (t) => {
+  const settings = require('../src/services/settings');
+  settings.set('downloadSource', { mode: 'bmclapi' });
+  t.after(() => settings.set('downloadSource', { mode: 'official' }));
+  const lookup = t.mock.method(require('../src/services/loaderVersions'), 'neoforgeBuilds', async () => [
+    { version: '26.4.0.33-alpha' },
+    { version: '26.4.0.32-beta' },
+    { version: '26.4.0.31' },
+  ]);
+  const seen = [];
+  t.mock.method(require('../src/services/downloads/sources'), 'request', async (url, opts, consume) =>
+    consume(new Response('e'.repeat(40)))
+  );
+  t.mock.method(require('../src/services/downloads/cache'), 'artifact', async (input) => {
+    seen.push(input.mirrorPath.split('/').at(-1));
+    throw Error('stop at artifact boundary');
+  });
+  for (const channel of ['', 'LATEST', 'beta', '26.4.0.28-beta']) {
+    const env = { TYPE: 'NEOFORGE', VERSION: '26.4', NEOFORGE_VERSION: channel };
+    await prepare({ id: 'test_channel' }, env);
+    assert.equal(env.NEOFORGE_VERSION, channel);
+    await prepare({ id: 'test_custom' }, { ...env, NEOFORGE_INSTALLER: 'custom.jar' });
+  }
+  assert.equal(lookup.mock.callCount(), 3);
+  assert.deepEqual(
+    seen,
+    ['31', '31', '32-beta', '28-beta'].map((v) => 'neoforge-26.4.0.' + v + '-installer.jar')
+  );
+});

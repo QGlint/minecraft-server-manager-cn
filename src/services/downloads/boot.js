@@ -17,7 +17,8 @@ const jobs = new Map();
 
 function plan(server, env) {
   const agent = Boolean(auth.endpoint(server.env));
-  const regional = Boolean(sources.policy().mirror);
+  const policy = sources.policy();
+  const regional = Boolean(policy.mirror);
   if (regional) {
     env.FETCH_RESPONSE_TIMEOUT ??= 'PT120S';
     env.FETCH_TLS_HANDSHAKE_TIMEOUT ??= 'PT45S';
@@ -29,7 +30,8 @@ function plan(server, env) {
       regional &&
       (packs.pinnedCurseforge(env) ||
         ['VANILLA', 'FABRIC', 'MODRINTH'].includes(env.TYPE) ||
-        install.installerSpec(env))
+        install.installerSpec(env) ||
+        (policy.domestic && install.automaticNeoForge(env)))
     )
   )
     return null;
