@@ -1,3 +1,4 @@
+import { t as translate, message } from '../lib/i18n.js';
 import { initExtraEnv } from '../lib/extraEnv.js';
 import { initGameAuth } from '../lib/gameAuth.js';
 // Server Settings tab: collect fields, PATCH the server, surface recreate flag,
@@ -287,7 +288,7 @@ function init(serverId) {
     const running = 'portRunning' in card.dataset; // as the page saw it; the API checks Docker
     const defaultHelp = help.textContent;
     const setHelp = (text, cls = '') => {
-      help.textContent = text;
+      help.textContent = translate(text);
       help.className = `help ${cls}`;
     };
     let leaving = false; // a save is reloading the page: don't warn
@@ -329,9 +330,15 @@ function init(serverId) {
         const data = await res.json();
         if (seq !== checkSeq) return; // superseded - stale
         if (!res.ok || !data.ok) throw new Error(data.error);
-        if (data.free) setHelp(`Port ${port} is free. RCON will use ${data.rcon}.`, 'text-ok');
-        else if (data.reason === 'range') setHelp(`Pick a game port from ${data.min} to ${data.max}.`, 'text-danger');
-        else setHelp(`Port ${port} or its RCON port ${data.rcon} is already in use. Pick another.`, 'text-danger');
+        if (data.free)
+          setHelp(message('Port {port} is free. RCON will use {rcon}.', { port, rcon: data.rcon }), 'text-ok');
+        else if (data.reason === 'range')
+          setHelp(message('Pick a game port from {min} to {max}.', { min: data.min, max: data.max }), 'text-danger');
+        else
+          setHelp(
+            message('Port {port} or its RCON port {rcon} is already in use. Pick another.', { port, rcon: data.rcon }),
+            'text-danger'
+          );
       } catch {
         if (seq !== checkSeq) return;
         setHelp('Could not check the port right now.', 'text-ink-faint');
@@ -350,8 +357,16 @@ function init(serverId) {
         cancelChecks();
         const next = data.ports.game;
         input.value = String(next);
-        if (next === current) setHelp(`This server already uses the lowest free port, ${current}.`, 'text-ok');
-        else setHelp(`Port ${next} is free. RCON will use ${data.ports.rcon}. Save to switch.`, 'text-ok');
+        if (next === current)
+          setHelp(message('This server already uses the lowest free port, {port}.', { port: current }), 'text-ok');
+        else
+          setHelp(
+            message('Port {port} is free. RCON will use {rcon}. Save to switch.', {
+              port: next,
+              rcon: data.ports.rcon,
+            }),
+            'text-ok'
+          );
       } catch {
         toast(friendlyError(null, { action: 'find a free port' }), { kind: 'error' });
       } finally {

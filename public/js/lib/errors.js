@@ -7,6 +7,8 @@
 //   throw new Error(data.error || friendlyError(res, { action: 'load the list' }));
 //   } catch (err) { toast(friendlyError(err, { action: 'save your settings' })); }
 
+import { t, message } from './i18n.js';
+
 const REASONS = {
   400: 'the panel could not accept that request',
   401: 'your session has expired, so sign in again',
@@ -24,7 +26,9 @@ export function friendlyError(source, { action } = {}) {
   const status = typeof source === 'number' ? source : source && source.status;
   if (status) {
     const reason = REASONS[status] || (status >= 500 ? 'the panel hit an error' : 'the request did not go through');
+    if (globalThis.MSM_MESSAGES) return message('Could not complete the operation. {reason}.', { reason: t(reason) });
     return `${lead}: ${reason}. Please try again in a moment.`;
   }
+  if (globalThis.MSM_MESSAGES) return t('The panel is unreachable. Check your connection and try again.');
   return `${lead}: the panel is unreachable. Check your connection and try again.`;
 }

@@ -1,3 +1,4 @@
+import { buildLabel } from '../lib/i18n.js';
 // Per-server Versions tab (#52): which future Minecraft versions this server's
 // mods have builds for.
 //
@@ -289,7 +290,7 @@ async function fillBuilds(select, { loader, mc, pinned }) {
   for (const opt of [...select.options]) if (opt.value && opt.value !== OTHER) opt.remove();
   // A pin older than the list's cap stays selectable, at the top.
   if (pinned && !builds.some((b) => b.version === pinned)) builds.unshift({ version: pinned, label: pinned });
-  for (const b of builds) select.insertBefore(new Option(b.label, b.version), other);
+  for (const b of builds) select.insertBefore(new Option(buildLabel(b.label), b.version), other);
   select.value = chosen;
   select.dispatchEvent(new Event('change', { bubbles: true })); // resyncs the enhanced trigger
 }

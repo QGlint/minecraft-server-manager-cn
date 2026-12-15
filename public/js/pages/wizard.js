@@ -1,3 +1,4 @@
+import { t as translate, message, buildLabel } from '../lib/i18n.js';
 import { parseExtra } from '../lib/extraEnv.js';
 import { initGameAuth } from '../lib/gameAuth.js';
 // Create-server wizard. TWO independent controls:
@@ -311,10 +312,9 @@ function init() {
       return;
     }
     const modal = openModal({
-      title: `Creating ${name} from a blueprint…`,
+      title: message('Creating {name} from a blueprint…', { name }),
       size: 'sm',
-      content:
-        '<div class="space-y-3 text-sm"><p>Installing the blueprint: the pinned pack, custom mods (each hash-verified), and config files.</p><div class="meter meter-indeterminate"><div class="bg-grass-500" style="width:25%"></div></div><p class="text-xs text-ink-faint">Closing this window doesn\'t cancel the import. It keeps running in the background.</p></div>',
+      content: `<div class="space-y-3 text-sm"><p>${escapeHtml(translate('Installing the blueprint: the pinned pack, custom mods (each hash-verified), and config files.'))}</p><div class="meter meter-indeterminate"><div class="bg-grass-500" style="width:25%"></div></div><p class="text-xs text-ink-faint">${escapeHtml(translate("Closing this window doesn't cancel the import. It keeps running in the background."))}</p></div>`,
     });
     try {
       const res = await fetch('/api/blueprints/import', {
@@ -339,7 +339,7 @@ function init() {
         toast(data.error || friendlyError(res, { action: 'import that blueprint' }), { kind: 'error', timeout: 10000 });
         return;
       }
-      toast(`${name} created from blueprint.`);
+      toast(message('{name} created from blueprint.', { name }));
       location.href = `/servers/${data.server.id}`;
     } catch {
       modal.close();
@@ -373,7 +373,7 @@ function init() {
     };
     try {
       const result = await runTask({
-        title: `Creating ${name}: ${selection.resolved.projectName}…`,
+        title: message('Creating {name}: {pack}…', { name, pack: selection.resolved.projectName }),
         start: async () => {
           const res = await fetch('/api/servers/from-pack', {
             method: 'POST',
@@ -385,7 +385,13 @@ function init() {
           return data.taskId;
         },
       });
-      toast(`${name} created. ${result.pack.name} ${result.pack.version} is pinned. Starting up now.`);
+      toast(
+        message('{name} created. {pack} {version} is pinned. Starting up now.', {
+          name,
+          pack: result.pack.name,
+          version: result.pack.version,
+        })
+      );
       location.href = `/servers/${result.serverId}`;
     } catch (err) {
       if (err.dismissed) return; // creation continues server-side - task tray takes over
@@ -430,7 +436,7 @@ function init() {
     };
     try {
       const result = await runTask({
-        title: `Creating ${name} from zip…`,
+        title: message('Creating {name} from zip…', { name }),
         start: async () => {
           const res = await fetch('/api/servers/from-zip', {
             method: 'POST',
@@ -497,7 +503,7 @@ function init() {
     };
     try {
       const result = await runTask({
-        title: `Creating ${name} (${capitalize(loader)})…`,
+        title: message('Creating {name} ({loader})…', { name, loader: capitalize(loader) }),
         start: async () => {
           const res = await fetch('/api/servers/from-mods', {
             method: 'POST',
@@ -545,12 +551,12 @@ function init() {
     };
 
     const modal = openModal({
-      title: `Creating ${name}…`,
+      title: message('Creating {name}…', { name }),
       size: 'sm',
       content: `<div class="space-y-3 text-sm">
-        <p>Downloading the server image if needed (the first time can take a few minutes), creating the container, and starting it.</p>
+        <p>${escapeHtml(translate('Downloading the server image if needed (the first time can take a few minutes), creating the container, and starting it.'))}</p>
         <div class="meter meter-indeterminate"><div class="bg-grass-500" style="width:25%"></div></div>
-        <p class="text-xs text-ink-faint">Closing this window doesn't cancel the creation. It keeps running in the background.</p>
+        <p class="text-xs text-ink-faint">${escapeHtml(translate("Closing this window doesn't cancel the creation. It keeps running in the background."))}</p>
       </div>`,
     });
 
@@ -566,7 +572,7 @@ function init() {
         toast(data.error || friendlyError(res, { action: 'create the server' }), { kind: 'error', timeout: 10000 });
         return;
       }
-      toast(`${name} created. Starting up now.`);
+      toast(message('{name} created. Starting up now.', { name }));
       location.href = `/servers/${data.server.id}`;
     } catch {
       modal.close();
@@ -582,7 +588,7 @@ function initPortCheck() {
   const help = document.getElementById('wz-port-help');
   if (!input || !help) return;
   const setHelp = (text, cls) => {
-    help.textContent = text;
+    help.textContent = translate(text);
     help.className = `help ${cls}`;
   };
   let timer;
@@ -601,8 +607,9 @@ function initPortCheck() {
       const data = await res.json();
       if (!res.ok || !data.ok) throw new Error(data.error || 'The port check could not be completed.');
       if (Number(input.value) !== port) return; // user kept typing - stale
-      if (data.free) setHelp(`Port ${port} is free. RCON will use ${port + 1000}.`, 'text-ok');
-      else setHelp(`Port ${port} is already in use. Pick another.`, 'text-danger');
+      if (data.free)
+        setHelp(message('Port {port} is free. RCON will use {rcon}.', { port, rcon: port + 1000 }), 'text-ok');
+      else setHelp(message('Port {port} is already in use. Pick another.', { port }), 'text-danger');
     } catch {
       setHelp('Could not check the port right now.', 'text-ink-faint');
     }
@@ -701,7 +708,7 @@ function initModBrowser() {
 
   async function refreshLoaderBuilds() {
     if (!loaderVerSel) return;
-    loaderVerSel.innerHTML = '<option value="">Latest (recommended)</option>';
+    loaderVerSel.innerHTML = `<option value="">${escapeHtml(translate('Latest (recommended)'))}</option>`;
     loaderVerSel.dispatchEvent(new Event('change', { bubbles: true }));
     try {
       const res = await fetch(
@@ -710,7 +717,7 @@ function initModBrowser() {
       const data = await res.json();
       if (!res.ok || !data.ok) return;
       loaderVerSel.innerHTML = (data.builds || [{ version: '', label: 'Latest (recommended)' }])
-        .map((b) => `<option value="${escapeHtml(b.version)}">${escapeHtml(b.label)}</option>`)
+        .map((b) => `<option value="${escapeHtml(b.version)}">${escapeHtml(buildLabel(b.label))}</option>`)
         .join('');
       loaderVerSel.value = data.default || '';
       loaderVerSel.dispatchEvent(new Event('change', { bubbles: true }));
@@ -725,7 +732,7 @@ function initModBrowser() {
     if (!term) return;
     const seq = ++searchSeq;
     resultsEl.classList.remove('hidden');
-    resultsEl.innerHTML = '<div class="p-3 text-center text-sm text-ink-faint">Searching…</div>';
+    resultsEl.innerHTML = `<div class="p-3 text-center text-sm text-ink-faint">${escapeHtml(translate('Searching…'))}</div>`;
     try {
       const url = `/api/mods/search?q=${encodeURIComponent(term)}&platform=${platform}&loader=${encodeURIComponent(loader)}&mc=${encodeURIComponent(mc())}`;
       const res = await fetch(url);
@@ -830,7 +837,7 @@ function initModBrowser() {
       renderSelected();
       return;
     }
-    if (depHintEl) depHintEl.textContent = 'Resolving dependencies…';
+    if (depHintEl) depHintEl.textContent = translate('Resolving dependencies…');
     try {
       const res = await fetch('/api/mods/deps', {
         method: 'POST',
@@ -863,7 +870,7 @@ function initModBrowser() {
     } catch (err) {
       if (depHintEl) {
         depHintEl.classList.add('text-danger'); // a failure in faint gray read as a status note
-        depHintEl.textContent = err.message || 'The dependency check could not be completed.';
+        depHintEl.textContent = err.message || translate('The dependency check could not be completed.');
       }
     }
   }
@@ -1233,7 +1240,7 @@ function initPackPicker() {
     }
     const seq = ++searchSeq;
     resultsEl.classList.remove('hidden');
-    resultsEl.innerHTML = '<div class="p-3 text-center text-sm text-ink-faint">Searching…</div>';
+    resultsEl.innerHTML = `<div class="p-3 text-center text-sm text-ink-faint">${escapeHtml(translate('Searching…'))}</div>`;
     try {
       const res = await fetch(`/api/packs/search?q=${encodeURIComponent(term)}&platform=${platform}`);
       const data = await res.json();
@@ -1243,13 +1250,13 @@ function initPackPicker() {
       renderResults();
     } catch (err) {
       if (seq !== searchSeq) return;
-      resultsEl.innerHTML = `<div class="p-3 text-center text-sm text-danger">${escapeHtml(err.message)}${platform === 'curseforge' ? ' <a href="/settings" class="text-link hover:underline">Check your API keys.</a>' : ''}</div>`;
+      resultsEl.innerHTML = `<div class="p-3 text-center text-sm text-danger">${escapeHtml(err.message)}${platform === 'curseforge' ? ` <a href="/settings" class="text-link hover:underline">${escapeHtml(translate('Check your API keys.'))}</a>` : ''}</div>`;
     }
   }
 
   function renderResults() {
     if (!lastResults.length) {
-      resultsEl.innerHTML = '<div class="p-3 text-center text-sm text-ink-faint">No modpacks found.</div>';
+      resultsEl.innerHTML = `<div class="p-3 text-center text-sm text-ink-faint">${escapeHtml(translate('No modpacks found.'))}</div>`;
       return;
     }
     resultsEl.innerHTML = lastResults
@@ -1302,7 +1309,7 @@ function initPackPicker() {
     platform = pf;
     syncChips();
     selectedEl.classList.remove('hidden');
-    summaryEl.innerHTML = '<span class="text-sm text-ink-faint">Resolving pack versions…</span>';
+    summaryEl.innerHTML = `<span class="text-sm text-ink-faint">${escapeHtml(translate('Resolving pack versions…'))}</span>`;
     try {
       const pack = await resolve(ref, versionId);
       selection = { platform: pf, ref: pack.projectRef, resolved: pack };
@@ -1358,7 +1365,7 @@ function initPackPicker() {
     if (syncing || !selection) return;
     const versionId = versionSel.value;
     const seq = ++resolveSeq;
-    summaryEl.innerHTML = '<span class="text-sm text-ink-faint">Resolving pack versions…</span>';
+    summaryEl.innerHTML = `<span class="text-sm text-ink-faint">${escapeHtml(translate('Resolving pack versions…'))}</span>`;
     try {
       const pack = await resolve(selection.ref, versionId, selection.platform);
       if (seq !== resolveSeq) return;
@@ -1494,7 +1501,7 @@ function initSolver({ onApplied = () => {} } = {}) {
   runBtn.addEventListener('click', async () => {
     if (!picked.size) return;
     const restore = setBusy(runBtn, 'Solving…');
-    hintEl.textContent = "Checking every mod's loaders and versions on Modrinth…";
+    hintEl.textContent = translate("Checking every mod's loaders and versions on Modrinth…");
     try {
       const res = await fetch('/api/solver/solve', {
         method: 'POST',
@@ -1512,7 +1519,7 @@ function initSolver({ onApplied = () => {} } = {}) {
         kind: 'error',
         timeout: 8000,
       });
-      hintEl.textContent = 'The compatibility check could not be completed. Try again.';
+      hintEl.textContent = translate('The compatibility check could not be completed. Try again.');
     } finally {
       restore();
       runBtn.disabled = !picked.size;
@@ -1536,7 +1543,7 @@ function initSolver({ onApplied = () => {} } = {}) {
     hiddenInput.value = '';
     resultEl.classList.add('hidden');
     resultEl.innerHTML = '';
-    hintEl.textContent = picked.size ? '' : 'Add at least one mod to solve.';
+    hintEl.textContent = picked.size ? '' : translate('Add at least one mod to solve.');
   }
 
   function renderChips() {
@@ -1559,7 +1566,7 @@ function initSolver({ onApplied = () => {} } = {}) {
   function renderResults() {
     resultsEl.innerHTML = '';
     if (!lastResults.length) {
-      resultsEl.innerHTML = '<div class="p-3 text-center text-sm text-ink-faint">No mods found.</div>';
+      resultsEl.innerHTML = `<div class="p-3 text-center text-sm text-ink-faint">${escapeHtml(translate('No mods found.'))}</div>`;
       resultsEl.classList.remove('hidden');
       return;
     }
@@ -1588,8 +1595,7 @@ function initSolver({ onApplied = () => {} } = {}) {
     resultEl.classList.remove('hidden');
 
     if (!pair) {
-      resultEl.innerHTML =
-        '<div class="notice notice-danger">No loader has builds for any of these mods. Try removing one and solving again.</div>';
+      resultEl.innerHTML = `<div class="notice notice-danger">${escapeHtml(translate('No loader has builds for any of these mods. Try removing one and solving again.'))}</div>`;
       return;
     }
 
@@ -1602,7 +1608,7 @@ function initSolver({ onApplied = () => {} } = {}) {
     // sibling callouts on the same page already used the token pairs.
     head.className = isPartial ? 'notice notice-warn block p-4' : 'notice notice-ok block p-4';
     head.innerHTML = `
-      <p class="text-xs font-semibold uppercase tracking-wider ${isPartial ? 'text-warn' : 'text-ok'}">${isPartial ? 'Best partial match' : 'Best match'}</p>
+      <p class="text-xs font-semibold uppercase tracking-wider ${isPartial ? 'text-warn' : 'text-ok'}">${isPartial ? translate('Best partial match') : translate('Best match')}</p>
       <p class="mt-1 text-lg font-semibold">${escapeHtml(pair.loaderLabel)} on Minecraft ${escapeHtml(pair.mcVersion)}</p>
       <p class="text-sm text-ink-faint">${
         isPartial
@@ -1616,7 +1622,7 @@ function initSolver({ onApplied = () => {} } = {}) {
       alts.className = 'mt-2 flex flex-wrap items-center gap-1.5';
       const label = document.createElement('span');
       label.className = 'text-xs text-ink-faint';
-      label.textContent = 'Also works:';
+      label.textContent = translate('Also works:');
       alts.appendChild(label);
       if (!chosenIsBest && solveData.best) {
         alts.appendChild(altButton(-1, solveData.best, false));

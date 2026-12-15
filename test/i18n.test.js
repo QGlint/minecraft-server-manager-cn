@@ -50,3 +50,22 @@ test('language selection is per browser, includes auth, catalog and preserves us
   assert.match(en.text, /Player authentication/);
   assert.doesNotMatch(en.text, /玩家认证/);
 });
+
+test('dynamic labels preserve version numbers, names, variable keys and English fallback', async () => {
+  const source = fs.readFileSync('public/js/lib/i18n.js', 'utf8');
+  const { t, message, buildLabel } = await import('data:text/javascript,' + encodeURIComponent(source));
+  assert.equal(message('Creating {name}…', { name: 'Dashboard' }), 'Creating Dashboard…');
+  globalThis.MSM_MESSAGES = require('../src/i18n/zh-CN.json');
+  try {
+    assert.equal(message('Creating {name}…', { name: 'Dashboard {name}' }), '正在创建 Dashboard {name}…');
+    assert.equal(buildLabel('26.4.0.28-beta (beta)'), '26.4.0.28-beta (测试版)');
+    assert.equal(t('Downloading image: 91%…'), '正在下载镜像 91%…');
+    assert.equal(t('Duplicate variable: TEST_ENV'), '环境变量 TEST_ENV 重复。');
+    assert.equal(
+      t('Pulling image itzg/minecraft-server:latest (first time can take a few minutes)…'),
+      '正在拉取镜像 itzg/minecraft-server:latest，首次拉取可能需要几分钟…'
+    );
+  } finally {
+    delete globalThis.MSM_MESSAGES;
+  }
+});

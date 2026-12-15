@@ -5,7 +5,7 @@
 // object {taskId}. Resolves with the task's result, rejects on failure.
 
 import { openModal } from './modal.js';
-import { t as translate } from './i18n.js';
+import { t as translate, message } from './i18n.js';
 import { toast } from './toast.js';
 
 export function runTask({ title, start, pollMs = 700 }) {
@@ -13,7 +13,7 @@ export function runTask({ title, start, pollMs = 700 }) {
     const content = document.createElement('div');
     content.className = 'space-y-3 text-sm';
     content.innerHTML = `
-      <p data-step class="font-medium">Starting…</p>
+      <p data-step class="font-medium"></p>
       <div class="meter"><div data-bar class="bg-grass-500 transition-[width]" style="width:3%"></div></div>
       <p data-detail class="text-xs text-ink-faint"></p>
       <pre data-logs class="console hidden max-h-32 overflow-y-auto whitespace-pre-wrap text-[11px]"></pre>`;
@@ -38,6 +38,7 @@ export function runTask({ title, start, pollMs = 700 }) {
       },
     });
     const stepEl = content.querySelector('[data-step]');
+    stepEl.textContent = translate('Starting…');
     const barEl = content.querySelector('[data-bar]');
     const detailEl = content.querySelector('[data-detail]');
     const logsEl = content.querySelector('[data-logs]');
@@ -84,7 +85,7 @@ export function runTask({ title, start, pollMs = 700 }) {
         } else {
           creep = Math.min(90, creep + 1.5);
           barEl.style.width = `${creep}%`;
-          detailEl.textContent = `${Math.round(t.elapsedMs / 1000)}s elapsed`;
+          detailEl.textContent = message('{seconds}s elapsed', { seconds: Math.round(t.elapsedMs / 1000) });
         }
         if (t.logs && t.logs.length) {
           logsEl.classList.remove('hidden');
