@@ -56,19 +56,40 @@ function installerSpec(env) {
   return { url: repositories[neo ? 0 : 1][0] + file, mirrorPath: '/maven/' + file };
 }
 
-async function checksum(url) {
+const backupMaven = 'https://maven.creeperhost.net/';
+
+// Keep the installer and its fallback checksum on independent hosts.
+// Only fixed Maven coordinates built by installerSpec can use this path.
+async function checksum(url, source) {
   if (known.has(url)) return known.get(url);
   const key = 'installer-digest:' + url;
   const hit = db.get('SELECT value_json FROM api_cache WHERE key=?', key);
   if (hit) return JSON.parse(hit.value_json);
-  const digest = await sources.request(url + '.sha1', { guarded: true, timeout: 15000 }, async (res) => {
-    const hash = (await sources.readText(res, 512)).trim().split(/\s/)[0].toLowerCase();
-    if (!/^[a-f0-9]{40}$/.test(hash)) throw new Error('Invalid installer digest');
-    return hash;
-  });
+  const backupKey = key + ':backup';
+  const backupHit = source.domestic && db.get('SELECT value_json FROM api_cache WHERE key=?', backupKey);
+  if (backupHit) return JSON.parse(backupHit.value_json);
+  const prefix = repositories.slice(0, 2).find(([base]) => url.startsWith(base))?.[0];
+  const read = (target, length, timeout) =>
+    sources.request(target, { guarded: true, timeout }, async (res) => {
+      const hash = (await sources.readText(res, 512)).trim().split(/\s/)[0].toLowerCase();
+      if (hash.length !== length || !/^[a-f0-9]+$/.test(hash)) throw new Error('Invalid installer digest');
+      return hash;
+    });
+  let digest;
+  try {
+    digest = await read(url + '.sha1', 40, source.domestic ? 6000 : 15000);
+  } catch (err) {
+    if (!source.domestic || !prefix || err.code === 'CANCELLED') throw err;
+    sources.tracking
+      .getStore()
+      ?.log(
+        'Installer checksum unavailable at ' + new URL(url).hostname + '; checking SHA-256 at maven.creeperhost.net'
+      );
+    digest = await read(backupMaven + url.slice(prefix.length) + '.sha256', 64, 15000);
+  }
   db.run(
     "INSERT OR REPLACE INTO api_cache(key,value_json,fetched_at) VALUES(?,?,datetime('now'))",
-    key,
+    digest.length === 64 ? backupKey : key,
     JSON.stringify(digest)
   );
   return digest;
@@ -197,7 +218,12 @@ async function prepare(server, env, onProgress = (_msg) => {}) {
       return binds;
     }
     onProgress('Preparing ' + env.TYPE + ' installer…');
-    const file = await cache.artifact({ ...spec, digest: await checksum(spec.url), source, limit: 32 * 1024 * 1024 });
+    const file = await cache.artifact({
+      ...spec,
+      digest: await checksum(spec.url, source),
+      source,
+      limit: 32 * 1024 * 1024,
+    });
     const { texts } = await readZipIndex(file, {
       textEntry: (name) => ['install_profile.json', 'version.json'].includes(name),
       maxTextBytes: 2 * 1024 * 1024,
@@ -238,7 +264,16 @@ async function prepare(server, env, onProgress = (_msg) => {}) {
         try {
           const target = safeJoin(dir, item.relative);
           if (!(await cache.valid(target, item.digest)))
-            await seed(dir, item.relative, await cache.artifact({ ...item, source }));
+            await seed(
+              dir,
+              item.relative,
+              await cache.artifact({
+                ...item,
+                source,
+                backupUrl:
+                  source.domestic && item.url.startsWith(repositories[0][0]) ? backupMaven + item.relative : '',
+              })
+            );
         } catch {
           failed++;
         }

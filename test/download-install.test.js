@@ -104,3 +104,35 @@ test('Fabric caches only the versioned game jar and leaves custom launchers alon
   );
   assert.deepEqual(env, { TYPE: 'FABRIC', VERSION: version });
 });
+
+test('domestic installs can check the installer against an independent SHA-256 when Maven times out', async (t) => {
+  const settings = require('../src/services/settings');
+  const cache = require('../src/services/downloads/cache');
+  const guard = require('../src/utils/urlGuard');
+  const calls = [];
+  settings.set('downloadSource', { mode: 'bmclapi', base: '' });
+  t.after(() => settings.set('downloadSource', { mode: 'official', base: '' }));
+  const expected = 'e'.repeat(64);
+  t.mock.method(guard, 'safeFetch', async (url) => {
+    calls.push(url);
+    if (url.startsWith('https://maven.neoforged.net/')) throw Object.assign(Error('timeout'), { code: 'ETIMEDOUT' });
+    return new Response(expected + '\n');
+  });
+  const captured = [];
+  t.mock.method(cache, 'artifact', async (spec) => {
+    captured.push(spec);
+    throw new Error('stop at artifact boundary');
+  });
+  for (let i = 0; i < 2; i++)
+    await prepare({ id: 'test_neo' }, { TYPE: 'NEOFORGE', VERSION: '1.21.1', NEOFORGE_VERSION: '21.1.248' });
+  const coord = 'net/neoforged/neoforge/21.1.248/neoforge-21.1.248-installer.jar';
+  assert.deepEqual(calls, [
+    'https://maven.neoforged.net/releases/' + coord + '.sha1',
+    'https://maven.creeperhost.net/' + coord + '.sha256',
+  ]);
+  assert.equal(captured.length, 2);
+  assert.equal(captured[0].digest, expected);
+  assert.equal(captured[0].mirrorPath, '/maven/' + coord);
+  assert.equal(captured[0].url, 'https://maven.neoforged.net/releases/' + coord);
+  assert.equal(captured[1].digest, expected);
+});

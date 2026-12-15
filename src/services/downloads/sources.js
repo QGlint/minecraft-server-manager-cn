@@ -62,6 +62,7 @@ async function request(
   {
     mirrorPath = '',
     fileMirror = '',
+    backupUrl = '',
     source = policy(),
     headers = {},
     timeout = 10000,
@@ -73,7 +74,9 @@ async function request(
   consume
 ) {
   const candidates = [
-    ...new Set([fileMirror, mirrorPath && source.mirror ? source.mirror + mirrorPath : '', url].filter(Boolean)),
+    ...new Set(
+      [fileMirror, mirrorPath && source.mirror ? source.mirror + mirrorPath : '', backupUrl, url].filter(Boolean)
+    ),
   ];
   let failure;
   for (const [i, target] of candidates.entries()) {

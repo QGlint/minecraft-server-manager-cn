@@ -58,6 +58,7 @@ async function transfer({
   source = sources.policy(),
   onProgress = (_bytes) => {},
   onBlock = null,
+  backupUrl = '',
 }) {
   if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64}|[a-f0-9]{128})$/.test(digest))
     throw httpError(502, 'Missing or invalid file digest');
@@ -125,6 +126,7 @@ async function transfer({
           {
             source,
             mirrorPath,
+            backupUrl,
             fileMirror: platform && source.modMirror ? source.modMirror + '/' + digest + '.jar' : '',
             guarded: true,
             rangeStart,
