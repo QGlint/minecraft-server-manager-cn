@@ -99,7 +99,7 @@ async function minecraftJar(mc, source) {
         async (res) => {
           const text = await sources.readText(res);
           if (crypto.createHash('sha1').update(text).digest('hex') !== digest)
-            throw new Error('Minecraft metadata checksum mismatch');
+            throw Object.assign(new Error('Minecraft metadata checksum mismatch'), { code: 'CHECKSUM_MISMATCH' });
           const server = JSON.parse(text).downloads?.server;
           if (
             !/^[0-9a-f]{40}$/.test(server?.sha1) ||

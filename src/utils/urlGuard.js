@@ -158,8 +158,9 @@ async function resolveValidated(host, { allowPrivate = false } = {}) {
     let results;
     try {
       results = await dns.lookup(host, { all: true });
-    } catch {
-      throw httpError(502, `Could not resolve host ${host}`);
+    } catch (cause) {
+      const code = cause.code === 'EAI_AGAIN' ? 'EAI_AGAIN' : 'DNS_LOOKUP_FAILED';
+      throw Object.assign(httpError(502, `Could not resolve host ${host}`), { code });
     }
     addrs = results.map((r) => r.address);
   }
@@ -194,10 +195,10 @@ async function assertPublicUrl(rawUrl, { allowPrivate = false } = {}) {
  * matching what safeFetch's callers already use.
  * @param {URL} u
  * @param {string} address
- * @param {{method?: string, headers?: Record<string,string>, body?: string|Buffer|null, signal?: AbortSignal}} [options]
+ * @param {{method?: string, headers?: Record<string,string>, body?: string|Buffer|null, signal?: AbortSignal, idleTimeout?: number}} [options]
  */
 function pinnedRequest(u, address, options = {}) {
-  const { method = 'GET', headers = {}, body = null, signal } = options;
+  const { method = 'GET', headers = {}, body = null, signal, idleTimeout } = options;
   return new Promise((resolve, reject) => {
     const mod = u.protocol === 'https:' ? https : http;
     const family = net.isIPv6(address) ? 6 : 4;
@@ -212,6 +213,7 @@ function pinnedRequest(u, address, options = {}) {
         lookup: (_hostname, opts, cb) => (opts.all ? cb(null, [{ address, family }]) : cb(null, address, family)),
       },
       (res) => {
+        if (idleTimeout) res.setTimeout(idleTimeout, () => res.destroy(timeoutError()));
         resolve({
           status: res.statusCode,
           ok: res.statusCode >= 200 && res.statusCode < 300,
@@ -220,6 +222,15 @@ function pinnedRequest(u, address, options = {}) {
         });
       }
     );
+    function timeoutError() {
+      return Object.assign(httpError(504, 'Download stalled'), { code: 'ETIMEDOUT' });
+    }
+    if (idleTimeout) {
+      // Socket idle timers alone do not bound the initial TCP/TLS handshake.
+      const timer = setTimeout(() => req.destroy(timeoutError()), idleTimeout);
+      req.once('response', () => clearTimeout(timer));
+      req.once('close', () => clearTimeout(timer));
+    }
     req.on('error', reject);
     if (body != null) req.write(body);
     req.end();

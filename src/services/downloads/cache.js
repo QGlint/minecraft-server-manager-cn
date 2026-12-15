@@ -60,7 +60,8 @@ async function artifact({ url, mirrorPath, digest, limit, source = sources.polic
                 meter,
                 fs.createWriteStream(tmp, { flags: 'wx', mode: 0o644 })
               );
-              if (hash.digest('hex') !== digest) throw httpError(502, 'Download checksum mismatch');
+              if (hash.digest('hex') !== digest)
+                throw Object.assign(httpError(502, 'Download checksum mismatch'), { code: 'CHECKSUM_MISMATCH' });
               await fsp.rename(tmp, file);
               return file;
             } finally {

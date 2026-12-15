@@ -66,6 +66,7 @@ test('verified disk cache coalesces writes, rejects damaged bytes and repairs a 
   const [a, b] = await Promise.all([cache.artifact(spec), cache.artifact(spec)]);
   assert.equal(a, b);
   assert.equal(fs.readFileSync(a, 'utf8'), 'real');
+  assert.equal(require('../src/services/downloads/sources').diagnostics().lastFallback.reason, 'CHECKSUM_MISMATCH');
   await cache.artifact(spec);
   assert.equal(stub.mock.callCount(), 2);
   fs.writeFileSync(a, 'corrupt');

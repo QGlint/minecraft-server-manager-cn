@@ -177,3 +177,23 @@ test('safeFetch re-validates a redirect hop and rejects one that points at cloud
     /link-local, multicast, or unspecified/
   );
 });
+
+test('download timeouts bound waiting for headers and stalled response bodies', async (t) => {
+  const server = http.createServer((req, res) => {
+    if (req.url === '/body') res.write('incomplete');
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const url = 'http://127.0.0.1:' + server.address().port;
+  const options = { allowPrivate: true, idleTimeout: 150, signal: AbortSignal.timeout(4000) };
+  await assert.rejects(safeFetch(url + '/headers', options), { code: 'ETIMEDOUT' });
+  const { body } = await safeFetch(url + '/body', options);
+  await assert.rejects(new Response(body).text(), { code: 'ETIMEDOUT' });
+});
+
+test('download DNS errors have a stable diagnostic code', async (t) => {
+  t.mock.method(dns, 'lookup', async () => {
+    throw new Error('no address');
+  });
+  await assert.rejects(safeFetch('https://node.invalid/'), { code: 'DNS_LOOKUP_FAILED', status: 502 });
+});

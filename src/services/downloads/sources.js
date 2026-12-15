@@ -75,7 +75,9 @@ async function request(
     };
     try {
       const res =
-        mirror || guarded ? await guard.safeFetch(target, { ...opts, httpsOnly: true }) : await fetch(target, opts);
+        mirror || guarded
+          ? await guard.safeFetch(target, { ...opts, httpsOnly: true, idleTimeout: 15000 })
+          : await fetch(target, opts);
       if (!res.ok) {
         const retry = res.headers.get('retry-after');
         if (res.status === 429 || (res.status === 503 && retry)) cooldown.set(host, Date.now() + retryDelay(retry));
@@ -84,13 +86,14 @@ async function request(
       }
       return await consume(res, mirror);
     } catch (err) {
-      failure = err;
+      failure = opts.signal.aborted ? Object.assign(httpError(504, 'Download timed out'), { code: 'ETIMEDOUT' }) : err;
       if (mirror) {
-        lastFallback = { host, reason: err.code || err.name, at: Date.now() };
+        const reason = failure.code || (failure instanceof SyntaxError ? 'INVALID_METADATA' : failure.name);
+        lastFallback = { host, reason, at: Date.now() };
         logger.warn('Mirror request failed, trying upstream.', {
           host,
-          reason: err.code || err.name,
-          status: err.status,
+          reason,
+          status: failure.status,
         });
       }
     }
