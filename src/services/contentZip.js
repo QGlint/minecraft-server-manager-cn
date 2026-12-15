@@ -232,20 +232,51 @@ function parseMrpackIndex(text) {
  * Client-only files (env.server === "unsupported") and non-mods/ paths are
  * partitioned out for the preview/report rather than silently dropped.
  */
-async function resolveMrpackEntries(files) {
+async function resolveMrpackEntries(files, include = (file) => file.env?.server !== 'unsupported') {
   const modFiles = [];
   const clientOnly = [];
   const nonMod = [];
   for (const f of files) {
     if (!safeEntryName(f.path)) continue; // hostile path - drop outright
-    if (f.serverEnv === 'unsupported') clientOnly.push(f);
-    else if (f.path.startsWith('mods/')) modFiles.push(f);
-    else nonMod.push(f);
+    if (!f.path.startsWith('mods/')) nonMod.push(f);
+    else if (!include({ path: f.path, env: { server: f.serverEnv } })) clientOnly.push(f);
+    else modFiles.push(f);
   }
   let byHash = {};
   let projects = {};
   try {
     byHash = await modrinth.getVersionsByHashes(modFiles.map((f) => f.sha1));
+  } catch (err) {
+    // Do not turn a rate limit into another request to the same API.
+    if (err.status === 429) byHash = null;
+  }
+  if (byHash && modFiles.some((f) => !byHash[f.sha1])) {
+    // Some networks allow GETs but drop the bulk hash POST. The filename in
+    // the manifest can be renamed, so verify coordinates AND pinned hashes.
+    const pins = new Map();
+    for (const f of modFiles) {
+      const m = /^https:\/\/cdn\.modrinth\.com\/data\/([a-zA-Z0-9]{8})\/versions\/([a-zA-Z0-9]{8})\/[^/?#]+$/.exec(
+        f.url
+      );
+      if (m && !byHash[f.sha1] && /^[a-f0-9]{40}$/.test(f.sha1))
+        pins.set(f.sha1, { project: m[1], version: m[2], sha512: f.sha512 });
+    }
+    const ids = [...new Set([...pins.values()].map((pin) => pin.version))];
+    const versions = ids.length ? await modrinth.getVersionsBulk(ids).catch(() => []) : [];
+    for (const v of versions)
+      for (const file of v.files || []) {
+        const pin = pins.get(file.hashes?.sha1);
+        if (
+          pin &&
+          pin.project === v.project_id &&
+          pin.version === v.id &&
+          (!pin.sha512 || pin.sha512 === file.hashes.sha512)
+        )
+          byHash[file.hashes.sha1] = v;
+      }
+  }
+  byHash ??= {};
+  try {
     const projectIds = Object.values(byHash).map((v) => v.project_id);
     projects = projectIds.length ? await modrinth.getProjectsBulk(projectIds) : {};
   } catch {
@@ -254,7 +285,8 @@ async function resolveMrpackEntries(files) {
   const items = modFiles
     .filter((f) => {
       const project = f.sha1 && projects[byHash[f.sha1]?.project_id];
-      if (project?.server_side !== 'unsupported') return true;
+      if (project?.server_side !== 'unsupported' || include({ path: f.path, env: { server: 'unsupported' } }))
+        return true;
       clientOnly.push(f);
       return false;
     })
@@ -262,6 +294,14 @@ async function resolveMrpackEntries(files) {
       const fileName = path.basename(f.path);
       const v = (f.sha1 && byHash[f.sha1]) || null;
       const p = v ? projects[v.project_id] || {} : {};
+      // Select the exact registry file, never a different build or a version's
+      // primary jar when the manifest pins a secondary artifact.
+      const match = v?.files?.find(
+        (item) =>
+          item.hashes?.sha1 === f.sha1 &&
+          (!f.sha512 || f.sha512 === item.hashes?.sha512) &&
+          /^https:\/\/cdn\.modrinth\.com\/data\/[\w-]+\/versions\/[\w-]+\/[^/?#]+$/.test(item.url)
+      );
       return {
         // fileId doubles as the selection key, like the CF branch's numeric one.
         fileId: f.path,
@@ -275,7 +315,9 @@ async function resolveMrpackEntries(files) {
         iconUrl: p.icon_url || null,
         resolved: true,
         downloadable: true,
-        downloadUrl: f.url,
+        registryFile: Boolean(match),
+        downloadUrl: match?.url || f.url,
+        size: match?.size || f.size,
         hashes: { sha1: f.sha1 || undefined, sha512: f.sha512 || undefined },
         mcVersions: (v && v.game_versions) || [],
         loaders: (v && v.loaders) || [],
@@ -283,6 +325,91 @@ async function resolveMrpackEntries(files) {
       };
     });
   return { items, clientOnly, nonMod };
+}
+
+async function serverPackEntries(manifest, server = null, slug = '') {
+  const rules = require('./downloads/packRules');
+  const env = server?.env || require('./settings').get('instanceEnvDefaults', {});
+  const image = serversService.resolveImage(
+    server || { mc_version: manifest.mcVersion, type: manifest.loader?.toUpperCase() }
+  );
+  const defaults =
+    (env.MODRINTH_DEFAULT_EXCLUDE_INCLUDES ?? rules.DEFAULT_RULES) === rules.DEFAULT_RULES
+      ? await rules.localRules(image)
+      : {};
+  const include = rules.selector(defaults, slug || env.MODRINTH_MODPACK || '', env, []);
+  return resolveMrpackEntries(manifest.files, include);
+}
+
+// A mixed pack can deliberately ship Fabric mods via Sinytra Connector.
+// Require exact registry matches for both Connector and Forgified Fabric API.
+// Keep the result unverified, and never override an MC version mismatch.
+function mrpackVerdict(e, items, target) {
+  if (!e.loaders.length) return { status: 'unknown', loaderOk: null, mcOk: null };
+  const verdict = modIdentify.verdictFor(
+    { source: 'modrinth', loaders: e.loaders, mcVersions: e.mcVersions, kind: 'mod' },
+    target
+  );
+  if (
+    verdict.status === 'wrong-loader' &&
+    verdict.mcOk === true &&
+    ['forge', 'neoforge'].includes(target.loader) &&
+    e.loaders.includes('fabric') &&
+    e.registryFile &&
+    ['u58R1TMW', 'Aqlf1Shp'].every((id) =>
+      items.some(
+        (i) =>
+          i.registryFile && i.projectId === id && i.loaders.includes(target.loader) && i.mcVersions.includes(target.mc)
+      )
+    )
+  )
+    return { status: 'unknown', loaderOk: null, mcOk: true, viaConnector: true };
+  return verdict;
+}
+
+function mrpackDownload(e, targetKind = 'mod') {
+  return {
+    downloadUrl: e.downloadUrl,
+    kind: targetKind,
+    meta: {
+      category: targetKind,
+      // Canonicalized files keep real Modrinth provenance (and become
+      // update-checkable); unknown re-uploads stay plain URL sources.
+      platform: e.projectId ? 'modrinth' : 'url',
+      manifestFile: true,
+      projectId: e.projectId || null,
+      fileId: e.versionId || null,
+      name: e.name,
+      filename: e.fileName,
+      version: e.version,
+      iconUrl: e.iconUrl,
+      mcVersions: e.mcVersions,
+      loaders: e.loaders,
+      expectedHashes: e.hashes,
+      size: e.size,
+    },
+  };
+}
+
+function curseforgeDownload(e, targetKind = 'mod') {
+  return {
+    downloadUrl: e.downloadUrl,
+    kind: targetKind,
+    meta: {
+      category: targetKind,
+      platform: 'curseforge',
+      projectId: String(e.projectId),
+      fileId: String(e.fileId),
+      name: e.name,
+      filename: e.fileName,
+      version: e.version,
+      iconUrl: e.iconUrl,
+      mcVersions: e.mcVersions,
+      loaders: e.loaders,
+      size: e.size,
+      expectedHashes: require('../utils/contentHashes').fromCurseforge(e.hashes),
+    },
+  };
 }
 
 const isJarEntry = (name) =>
@@ -375,7 +502,8 @@ async function resolveManifestEntries(manifestFiles) {
   const fileById = new Map(files.map((f) => [Number(f.fileId), f]));
   const modById = new Map(mods.map((m) => [Number(m.modId), m]));
   return manifestFiles.map((entry) => {
-    const file = fileById.get(entry.fileId) || null;
+    const candidate = fileById.get(entry.fileId);
+    const file = candidate && (candidate.modId == null || candidate.modId === entry.projectId) ? candidate : null;
     const mod = modById.get(entry.projectId) || null;
     const { mcVersions, loaders } = modIdentify.splitCfGameVersions((file && file.gameVersions) || []);
     const slug = (mod && mod.slug) || String(entry.projectId);
@@ -392,6 +520,7 @@ async function resolveManifestEntries(manifestFiles) {
       downloadable: Boolean(file && file.downloadUrl),
       downloadUrl: (file && file.downloadUrl) || null,
       hashes: (file && file.hashes) || [],
+      size: file?.fileLength || null,
       url: `https://www.curseforge.com/minecraft/mc-mods/${slug}/files/${entry.fileId}`,
       mcVersions,
       loaders,
@@ -415,14 +544,12 @@ async function previewForServer(serverId, zipPath) {
   const judge = (identityish) => modIdentify.verdictFor(identityish, { kind, loader: serverLoader, mc: serverMc });
 
   if (info.type === 'mrpack') {
-    const { items: resolved, clientOnly, nonMod } = await resolveMrpackEntries(info.manifest.files);
+    const { items: resolved, clientOnly, nonMod } = await serverPackEntries(info.manifest, server);
     const items = resolved.map((e) => ({
       ...e,
       downloadUrl: undefined, // server-side detail, same as the CF branch
       hashes: undefined,
-      verdict: e.loaders.length
-        ? judge({ source: 'modrinth', loaders: e.loaders, mcVersions: e.mcVersions, kind: 'mod' })
-        : { status: 'unknown', loaderOk: null, mcOk: null },
+      verdict: mrpackVerdict(e, resolved, { kind, loader: serverLoader, mc: serverMc }),
       installed: (e.projectId && installed.keys.has(`modrinth:${e.projectId}`)) || installed.filenames.has(e.fileName),
     }));
     const warnings = [];
@@ -517,19 +644,28 @@ async function previewForServer(serverId, zipPath) {
  * identified jars, so the wizard can prefill server creation.
  */
 async function wrapIndex(zipPath) {
-  if ((await fsp.stat(zipPath)).size > 2 * 1024 * 1024) throw httpError(413, 'Modrinth index exceeds 2 MiB.');
+  if ((await fsp.stat(zipPath)).size > 2 * 1024 * 1024) throw httpError(413, 'Pack manifest exceeds 2 MiB.');
   const text = await fsp.readFile(zipPath, 'utf8');
-  parseMrpackIndex(text);
+  let name;
+  try {
+    parseMrpackIndex(text);
+    name = 'modrinth.index.json';
+  } catch {
+    parsePackManifest(text);
+    name = 'manifest.json';
+  }
   const zip = require('archiver')('zip');
   const finished = require('node:stream/promises').pipeline(zip, fs.createWriteStream(zipPath));
-  zip.append(text, { name: 'modrinth.index.json' });
+  zip.append(text, { name });
   await Promise.all([finished, zip.finalize()]);
 }
 
-async function previewStandalone(zipPath) {
+async function previewStandalone(zipPath, expectedType = '', slug = '') {
   const info = await inspect(zipPath);
+  if (expectedType && info.type !== expectedType)
+    throw httpError(422, 'This release does not contain the expected pack manifest.');
   if (info.type === 'mrpack') {
-    const { items, clientOnly, nonMod } = await resolveMrpackEntries(info.manifest.files);
+    const { items, clientOnly, nonMod } = await serverPackEntries(info.manifest, null, slug);
     return {
       type: 'mrpack',
       pack: {
@@ -546,12 +682,7 @@ async function previewStandalone(zipPath) {
         ...e,
         downloadUrl: undefined,
         hashes: undefined,
-        verdict: e.loaders.length
-          ? modIdentify.verdictFor(
-              { source: 'modrinth', loaders: e.loaders, mcVersions: e.mcVersions, kind: 'mod' },
-              { kind: 'mod', loader: info.manifest.loader, mc: info.manifest.mcVersion }
-            )
-          : { status: 'unknown' },
+        verdict: mrpackVerdict(e, items, { kind: 'mod', loader: info.manifest.loader, mc: info.manifest.mcVersion }),
       })),
       overrides: { count: info.overridesEntries.length },
       inferred: { loader: info.manifest.loader, mcVersion: info.manifest.mcVersion, kind: 'mod' },
@@ -562,6 +693,12 @@ async function previewStandalone(zipPath) {
       ...e,
       downloadUrl: undefined,
       hashes: undefined,
+      verdict: e.resolved
+        ? modIdentify.verdictFor(
+            { source: 'curseforge', loaders: e.loaders, mcVersions: e.mcVersions, kind: 'mod' },
+            { kind: 'mod', loader: info.manifest.loader, mc: info.manifest.mcVersion }
+          )
+        : { status: 'unknown' },
     }));
     return {
       type: 'curseforge-pack',
@@ -627,7 +764,7 @@ async function previewStandalone(zipPath) {
  * so the server-specific copy of a shared path wins).
  */
 async function applyOverridesTo(serverId, zipPath, overridesPrefix, { actor = 'system' } = {}) {
-  serverTarget(serverId);
+  const server = serverTarget(serverId);
   const prefixes = Array.isArray(overridesPrefix) ? overridesPrefix : [overridesPrefix];
   const serverDir = dataPath('servers', serverId);
   const { entries } = await readZipIndex(zipPath);
@@ -637,6 +774,11 @@ async function applyOverridesTo(serverId, zipPath, overridesPrefix, { actor = 's
   const totalBytes = overrideFiles.reduce((n, e) => n + (e.size || 0), 0);
   if (totalBytes > MAX_OVERRIDE_BYTES) throw httpError(413, 'Overrides tree is too large');
 
+  const ignored = new Set(
+    (await require('./downloads/overrides').inspectOverrides(serverId, zipPath, prefixes, server.env)).map(
+      (m) => m.name
+    )
+  );
   // Reversibility first: copy aside everything the extraction would replace
   // (a path present in several trees is backed up once).
   // backupRel is a POSIX-style path on purpose: it's reported to callers, stored
@@ -648,6 +790,7 @@ async function applyOverridesTo(serverId, zipPath, overridesPrefix, { actor = 's
   let backedUp = 0;
   const backedUpRels = new Set();
   for (const e of overrideFiles) {
+    if (ignored.has(e.name)) continue;
     const prefix = prefixes.find((p) => e.name.startsWith(p));
     const rel = e.name.slice(prefix.length);
     if (!rel || backedUpRels.has(rel) || !safeEntryName(rel)) continue;
@@ -666,7 +809,7 @@ async function applyOverridesTo(serverId, zipPath, overridesPrefix, { actor = 's
   for (const prefix of prefixes) {
     await extractZipSafe(zipPath, serverDir, {
       map: (name) => {
-        if (!name.startsWith(prefix)) return null;
+        if (!name.startsWith(prefix) || ignored.has(name)) return null;
         const rel = name.slice(prefix.length);
         if (!rel) return null;
         // Never let overrides touch the panel's own backup tree.
@@ -713,7 +856,7 @@ async function importForServer(
 
   if (info.type === 'mrpack') {
     onStep(`Resolving ${info.manifest.files.length} files via Modrinth…`);
-    const { items, clientOnly, nonMod } = await resolveMrpackEntries(info.manifest.files);
+    const { items, clientOnly, nonMod } = await serverPackEntries(info.manifest, server);
     for (const f of clientOnly) report.skipped.push({ name: path.basename(f.path), reason: 'client-only' });
     for (const f of nonMod) {
       report.skipped.push({ name: path.basename(f.path), reason: 'not a server mod (resource/shader pack)' });
@@ -728,29 +871,7 @@ async function importForServer(
       const e = queue[i];
       onStep(`Installing mod ${i + 1}/${queue.length}: ${e.name}…`);
       try {
-        const { filename } = await modsService.installResolved(
-          serverId,
-          {
-            downloadUrl: e.downloadUrl,
-            kind: targetKind,
-            meta: {
-              category: targetKind,
-              // Canonicalized files keep real Modrinth provenance (and become
-              // update-checkable); unknown re-uploads stay plain URL sources.
-              platform: e.projectId ? 'modrinth' : 'url',
-              projectId: e.projectId || null,
-              fileId: e.versionId || null,
-              name: e.name,
-              filename: e.fileName,
-              version: e.version,
-              iconUrl: e.iconUrl,
-              mcVersions: e.mcVersions,
-              loaders: e.loaders,
-              expectedHashes: e.hashes,
-            },
-          },
-          { actor }
-        );
+        const { filename } = await modsService.installResolved(serverId, mrpackDownload(e, targetKind), { actor });
         report.installed.push({ name: e.name, filename });
       } catch (err) {
         report.failed.push({ name: e.name, reason: err.message });
@@ -789,27 +910,7 @@ async function importForServer(
       const e = queue[i];
       onStep(`Installing mod ${i + 1}/${queue.length}: ${e.name}…`);
       try {
-        const { filename } = await modsService.installResolved(
-          serverId,
-          {
-            downloadUrl: e.downloadUrl,
-            kind: targetKind,
-            meta: {
-              category: targetKind,
-              platform: 'curseforge',
-              projectId: String(e.projectId),
-              fileId: String(e.fileId),
-              name: e.name,
-              filename: e.fileName,
-              version: e.version,
-              iconUrl: e.iconUrl,
-              mcVersions: e.mcVersions,
-              loaders: e.loaders,
-              expectedHashes: require('../utils/contentHashes').fromCurseforge(e.hashes),
-            },
-          },
-          { actor }
-        );
+        const { filename } = await modsService.installResolved(serverId, curseforgeDownload(e, targetKind), { actor });
         report.installed.push({ name: e.name, filename });
       } catch (err) {
         report.failed.push({ name: e.name, reason: err.message });
@@ -887,6 +988,8 @@ module.exports = {
   parsePackManifest,
   parseMrpackIndex,
   resolveMrpackEntries,
+  mrpackDownload,
+  curseforgeDownload,
   previewForServer,
   wrapIndex,
   previewStandalone,

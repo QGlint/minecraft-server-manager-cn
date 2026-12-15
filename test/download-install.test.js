@@ -33,6 +33,8 @@ test('prefetch accepts only matching repository paths and checksums, once', () =
   const profile = {
     libraries: [
       lib('com/example/a.jar'),
+      lib('de/oceanlabs/mcp/mcp_config/1.20.1/config.zip', 'https://maven.minecraftforge.net/'),
+      lib('x/../../x.zip'),
       lib('x/../../x.jar'),
       lib('test/abc.jar', 'https://untrusted.example/'),
       lib('x/z.jar', 'https://libraries.minecraft.net/', 'bad'),
@@ -42,7 +44,12 @@ test('prefetch accepts only matching repository paths and checksums, once', () =
   };
   assert.deepEqual(
     libraries(profile, profile).map((item) => item.mirrorPath),
-    ['/libraries/com/example/a.jar', '/maven/a/b.jar', '/maven/org/example/pkg-1.jar']
+    [
+      '/libraries/com/example/a.jar',
+      '/maven/de/oceanlabs/mcp/mcp_config/1.20.1/config.zip',
+      '/maven/a/b.jar',
+      '/maven/org/example/pkg-1.jar',
+    ]
   );
 });
 

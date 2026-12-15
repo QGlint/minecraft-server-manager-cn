@@ -20,6 +20,50 @@ async function imageRules(serverId, env, log) {
   return {};
 }
 
+// The wizard has no running container yet. Read the same file from an
+// already-local image without pulling it, starting a process or mounting data.
+// Cache by immutable image ID so a tag update cannot leave stale rules.
+const cachedRules = new Map();
+async function localRules(image) {
+  const id = await require('../../docker/images').imageId(image);
+  if (!id) return {};
+  if (cachedRules.has(id)) return cachedRules.get(id);
+  const pending = readImageRules(id).catch(() => {
+    cachedRules.delete(id);
+    return {};
+  });
+  if (cachedRules.size >= 16) cachedRules.delete(cachedRules.keys().next().value);
+  cachedRules.set(id, pending);
+  return pending;
+}
+
+async function readImageRules(id) {
+  const { pipeline } = require('node:stream/promises');
+  const docker = require('../../docker/connect').getDocker();
+  const container = await docker.createContainer({
+    Image: id,
+    NetworkDisabled: true,
+    HostConfig: { NetworkMode: 'none' },
+    Labels: { 'msm.role': 'pack-rules' },
+  });
+  try {
+    const stream = await container.getArchive({ path: DEFAULT_RULES });
+    const chunks = [];
+    await pipeline(
+      stream,
+      require('tar').t({
+        onReadEntry(entry) {
+          if (entry.type === 'File' && entry.path === 'modrinth-exclude-include.json' && entry.size <= 262144)
+            entry.on('data', (chunk) => chunks.push(chunk));
+        },
+      })
+    );
+    return JSON.parse(Buffer.concat(chunks).toString('utf8')) || {};
+  } finally {
+    await container.remove({ v: true, force: true });
+  }
+}
+
 function list(value) {
   return (value || '')
     .split(/[,\n]/)
@@ -56,4 +100,4 @@ function selector(rules, slug, env, excluded) {
     (file.env?.server !== 'unsupported' && !client.has(file.path.toLowerCase()) && !matches(skip, file.path));
 }
 
-module.exports = { imageRules, selector };
+module.exports = { imageRules, selector, localRules, DEFAULT_RULES };

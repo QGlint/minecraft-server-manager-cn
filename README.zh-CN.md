@@ -9,10 +9,10 @@
 在装有 Docker 和 Compose 的 Linux 主机上运行以下命令安装固定版本。默认目录为 `/opt/msm`，监听 `0.0.0.0:25564`。请限制访问范围。只允许本机连接时，把最后的 `sudo bash` 改为 `sudo bash -s -- --bind 127.0.0.1`。
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/QGlint/minecraft-server-manager-cn/v0.15.4/deploy/install.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/QGlint/minecraft-server-manager-cn/v0.15.5/deploy/install.sh | sudo bash
 ```
 
-脚本先拉取 `ghcr.io/qglint/minecraft-server-manager-cn:v0.15.4`。拉取失败时，依次尝试本机同标签镜像、校验 SHA-256 的对应架构发布包、从 GitHub 下载同一标签源码压缩包并用 Docker 构建。最后一步需要能访问 codeload、Node 基础镜像和 npm 仓库，无需 Git。若不希望本机构建，可在执行脚本时设置 `MSM_ALLOW_BUILD=0`。游戏容器仍然使用 itzg 镜像。SELinux 强制模式下脚本生成的 Compose 会对面板容器使用 `label=disable`，请只安装可信版本。
+脚本先拉取 `ghcr.io/qglint/minecraft-server-manager-cn:v0.15.5`。拉取失败时，依次尝试本机同标签镜像、校验 SHA-256 的对应架构发布包、从 GitHub 下载同一标签源码压缩包并用 Docker 构建。最后一步需要能访问 codeload、Node 基础镜像和 npm 仓库，无需 Git。若不希望本机构建，可在执行脚本时设置 `MSM_ALLOW_BUILD=0`。游戏容器仍然使用 itzg 镜像。SELinux 强制模式下脚本生成的 Compose 会对面板容器使用 `label=disable`，请只安装可信版本。
 
 ### 手动使用 Compose
 
@@ -98,13 +98,38 @@ docker compose -f docker-compose.yml -f compose.selinux.yml up -d
 
 如需使用预下载，请同时选定 Minecraft 和加载器的具体版本。动态版本、手动指定安装器、无法校验的安装资源和未覆盖的依赖仍交由镜像处理。源设置对后续面板请求和新建或重建容器生效。不会接管容器内所有 HTTPS 流量。
 
-从 Modrinth 固定版本整合包开服时，国内预下载优先读取校验后的完整索引，其他安装路径尝试读取包首的索引（最多 128 KiB），按项目的服务端兼容性跳过仅客户端可用的文件。读取不到索引时尝试按已固定的依赖版本和发布文件名匹配。安装和已安装文件的清单管理由 itzg 完成。预下载会读取当前 itzg 镜像的默认规则，跳过匹配的排除项。手动设置的 `MODRINTH_FORCE_INCLUDE_FILES` 优先。复杂 Java 正则和自定义规则文件交由原安装器处理，可能有额外预下载。覆盖目录的排除项填写在 `MODRINTH_OVERRIDES_EXCLUSIONS` 中。检查已安装的整合包时，`MODRINTH_IGNORE_MISSING_FILES` 列出允许缺失的路径模式，不能忽略网络错误。上传 `.mrpack` 和从模组向导创建时也会跳过能明确识别的客户端项目。未标注、查不到、仅存在于覆盖目录的文件仍可能需要手动处理，面板不会根据文件名猜测并删除已有模组。
+从 Modrinth 固定版本整合包开服时，国内预下载优先读取校验后的完整索引，其他安装路径尝试读取包首的索引（最多 128 KiB），按项目的服务端兼容性跳过仅客户端可用的文件。读取不到索引时尝试按已固定的依赖版本和发布文件名匹配。安装和已安装文件的清单管理由 itzg 完成。预下载会读取当前 itzg 镜像的默认规则，跳过匹配的排除项。手动设置的 `MODRINTH_FORCE_INCLUDE_FILES` 优先。复杂 Java 正则和自定义规则文件交由原安装器处理，可能有额外预下载。覆盖目录的排除项填写在 `MODRINTH_OVERRIDES_EXCLUSIONS` 中。检查已安装的整合包时，`MODRINTH_IGNORE_MISSING_FILES` 列出允许缺失的路径模式，不能忽略网络错误。上传 `.mrpack` 和从模组向导创建时也会跳过能明确识别的客户端项目。MSM 还会检查覆盖目录内的模组。仅客户端的证据包括 Fabric 环境声明、平台按摘要返回的项目兼容性，以及本实例最近一次崩溃报告明确指向的客户端类缺失。最后一项只在文件与原归档一致且未被修改时生效。国内模式的 Modrinth 原生安装会在下次启动时将匹配的旧文件改为 .jar.disabled，保留原文件。
 
-使用中国地区自动模式或选择 BMCLAPI 时，固定版本的 Forge、Fabric 和 NeoForge Modrinth 整合包会从清单识别游戏与加载器版本。对有摘要的公开整合包和模组文件，优先尝试 [MCIM](https://www.mcimirror.top/)，失败后回退原站。部分文件会被镜像重定向到原站。支持断点续传的源可复用未完成的下载。版本查询、签名链接、自动安装 CurseForge 整合包、部分 Maven 文件以及 Fabric 启动器仍需访问上游。单独添加的公开 CurseForge 文件有可校验摘要时也会尝试镜像。
+使用中国地区自动模式或选择 BMCLAPI 时，固定版本的 Forge、Fabric 和 NeoForge Modrinth 整合包会从清单识别游戏与加载器版本。MSM 按文件摘要复用下载缓存、模组库和已有实例中的同一模组。可在设置中填写自己的 HTTPS 静态文件镜像地址，它应提供与 MSM 缓存相同的 `<摘要>.jar` 文件，摘要采用发布平台提供的 SHA-512 或 SHA-1。镜像可留空。外部地址使用有校验值的公开文件，支持时尝试 [MCIM](https://www.mcimirror.top/)，失败后回退原站。部分文件会被镜像重定向到原站。支持断点续传的源可复用未完成的下载。通过面板固定了项目和文件的 CurseForge 整合包可通过 CF_MODPACK_ZIP 和 CF_DOWNLOADS_REPO 交给原生安装器。保留用户指定的安装路径。版本查询、签名链接、部分 Maven 文件以及 Fabric 启动器仍需访问上游。单独添加的 CurseForge 文件仅在公开地址为 `edge.forgecdn.net` 且带校验摘要时尝试镜像。
 
 游戏容器内的 Python 3 只在安装整合包期间临时监听容器回环地址，让 mc-image-helper 读取校验后的文件和临时索引。无需宿主机 Python、外部代理端口或导入 CA。缺少 Python 3 时沿用原安装流程。原始整合包保持不变。
 
 下载文件按摘要存储，缓存命中时重新校验。镜像缺失、下载中断或节点异常时可在冷却后重试，已完成的文件可以复用。缓存中的 JAR 可能正被容器只读挂载，直接清空会使容器下次启动失败。迁移时一并保留缓存和数据目录，路径变化后重建实例。不要将数据库、密钥、存档或日志提交至 Git。
+
+### 通过 MSM 识别整合包
+
+在新建向导选中 Modrinth 或 CurseForge 的具体版本后，点击「查看开服模组清单」。MSM 会取得所选版本的归档，核对摘要，用与上传文件相同的接口识别清单，并显示可以勾选的模组。按清单创建后，模组由 MSM 单独管理。如需原生整合包升级功能，直接使用整包创建。清单模式下要保留归档中的配置和脚本，请勾选应用覆盖文件。
+
+新建向导和已有实例的模组导入都支持 `modrinth.index.json`、`manifest.json`、`.mrpack` 以及 CurseForge 导出包。单独上传 JSON 时无需重新下载主包。CurseForge 的项目和文件 ID 通过面板已配置的 API 密钥批量查询，作者禁止自动分发的文件需要手动补齐。
+
+### 仅用清单准备环境
+
+国内模式会先按清单的 SHA-1 批量查询 Modrinth 版本，按摘要选择确切文件，复用 MSM 模组库，最后按清单文件名组装。找不到匹配项时，仍可使用清单中有摘要、受支持的公开文件地址。MCIM 可能重定向到原站，最终主机以实际下载记录为准。较大的公开 Modrinth CDN 文件在支持 Range 时最多同时下载四个分段，拼接后校验完整摘要。大型 Modrinth 包优先取包头、包尾，提前解析可用索引。只有平台确认版本和摘要的依赖才会提前缓存。完整包通过校验后才应用配置和安装计划。
+
+仅准备文件时，可以用面板镜像执行下面的命令。将 `modrinth.index.json` 放到当前目录。示例从目标游戏镜像读取默认过滤规则，请按整合包选择对应的 Java 标签。最后一个参数可追加整合包的 Modrinth slug，以启用该包专用规则。输出子目录 `prepared` 必须是新目录。
+
+```sh
+docker run --rm --entrypoint cat itzg/minecraft-server:java17 /image/modrinth-exclude-include.json > image-rules.json
+mkdir -p output
+docker run --rm --user "$(id -u):$(id -g)" \
+  -v "$PWD/modrinth.index.json:/index.json:ro,z" -v "$PWD/image-rules.json:/rules.json:ro,z" \
+  -v "$PWD/output:/out:z" "${PANEL_IMAGE:-ghcr.io/qglint/minecraft-server-manager-cn:v0.15.5}" \
+  node scripts/prepare-environment.js /index.json /out/prepared /rules.json
+```
+
+使用 CurseForge 清单时，将示例中的输入文件换成 `manifest.json`，并向容器传入 `-e CF_API_KEY`。可选模组默认跳过，受限或无法核实的必选文件列入缺失报告。
+
+命令使用独立数据目录，无需挂载 Docker 套接字，也不会开服。输出中的 `servers/environment/` 存放模组与预取的依赖，`boot/` 存放安装器和暂存文件。查看 `report.json` 中的匹配、过滤、缺失数量和 `downloads.jsonl` 中的逐文件来源、时间与速度。返回码 2 表示有清单条目未处理、下载缺失或游戏核心文件缺失。清单不包含整合包归档中的 `overrides`，也无法替代加载器安装过程。Fabric 启动器和其余未预取的依赖仍需安装。请勿将包含数据库和密钥的整个输出目录分享给玩家。
 
 ## 玩家清单与从清单开服
 
@@ -134,7 +159,7 @@ docker compose -f docker-compose.yml -f compose.selinux.yml up -d
 
 管理员可以点击顶栏语言选择器左侧的「单开 / 多开」切换。切到单开时，若有多台服在运行，点击要保留的服务器卡片，确认边框高亮后提交。没有运行中的服务器或只有一台时直接切换。已就绪的服务器先执行 `save-all flush`，随后正常停服。保留的实例也会短暂重启以应用端口和内存配置。正在下载的实例停服会中断本次安装。
 
-单开时同时只运行一台游戏服，对外使用 25565 端口。默认给宿主机保留总内存的八分之一，至少 1 GiB。剩余部分作为容器内存上限，其中 80% 作为 Java 最大堆，按需使用。管理员手动启动另一台时会先关闭当前实例。切回多开时恢复各实例原来的端口和内存配置，已停止的服务器需手动启动。切换时重建容器会一并应用待生效配置。
+单开时同时只运行一台游戏服，对外使用 25565 端口。默认给宿主机保留总内存的八分之一，至少 1 GiB。剩余部分作为容器内存上限，其中 80% 作为 Java 最大堆，按需使用。管理员手动启动另一台时会先弹窗，可切换到多开并启动两台服，或保存并关闭当前服后启动所选服。取消不会提交切换或排队启动。切换多开需要短暂重启当前服，以恢复原端口及内存配置。切回多开时恢复各实例原来的端口和内存配置，已停止的服务器需手动启动。切换时重建容器会一并应用待生效配置。
 
 ## 存档与备份
 

@@ -1,7 +1,40 @@
 import { openModal } from './modal.js';
 import { runTask } from './progress.js';
 import { toast } from './toast.js';
-import { t } from './i18n.js';
+import { t, message } from './i18n.js';
+
+export function chooseSingleModeStart(name, running) {
+  const content = document.createElement('div');
+  content.className = 'space-y-3 text-sm';
+  const current = running.map((s) => s.name).join(', ');
+  const lines = [
+    message('{current} is active. How do you want to start {target}?', { current, target: name }),
+    t(
+      'Multi-server mode saves and restarts the current server on its original port, then starts both with their saved limits.'
+    ),
+    t('Staying in single-server mode stops the current server and starts the selected one on port 25565.'),
+  ];
+  if (running.some((s) => s.status !== 'running'))
+    lines.push(t('Stopping a server that is starting may interrupt its download.'));
+  for (const line of lines) {
+    const p = document.createElement('p');
+    p.textContent = line;
+    p.className = content.childElementCount ? 'text-ink-soft' : 'font-semibold break-words';
+    content.appendChild(p);
+  }
+  return new Promise((resolve) => {
+    openModal({
+      title: 'Single-server mode is active',
+      content,
+      actions: [
+        { label: 'Cancel', kind: 'ghost' },
+        { label: 'Switch to multi and start', kind: 'default', onClick: ({ close }) => close('multi') },
+        { label: 'Save, stop and switch', kind: 'primary', onClick: ({ close }) => close('replace') },
+      ],
+      onClose: (action) => resolve(action ? { singleMode: { action, confirmed: running.map((s) => s.id) } } : null),
+    });
+  });
+}
 
 export function setupServerMode(api) {
   const button = document.querySelector('[data-server-mode]');

@@ -1,4 +1,5 @@
 """One helper invocation, read-only loopback access to this pack's verified files."""
+import hashlib
 import http.server
 import json
 import os
@@ -54,6 +55,10 @@ def serve_pack(tmp, base):
             url = '/files/' + number
             routes[url] = ('application/java-archive', ROOT / number)
             index['files'][int(number)]['downloads'] = [base + url]
+        for item in plan.get('ignored', []):
+            entry = archive.getinfo(item['name'])
+            archive.filelist.remove(entry)
+            del archive.NameToInfo[item['name']]
         archive.filelist.remove(info)
         del archive.NameToInfo[index_name]
         archive.writestr(index_name, json.dumps(index).encode())
@@ -82,4 +87,17 @@ with tempfile.TemporaryDirectory() as tmp:
             result = subprocess.run(['mc-image-helper', *sys.argv[1:], '--api-base-url=' + address])
         finally:
             httpd.shutdown()
+        # Existing installs may keep an earlier override. Only disable an
+        # exact byte match, retaining a reversible copy in the instance.
+        if result.returncode == 0:
+            for item in plan.get('ignored', []):
+                jar = Path('/data') / item['path']
+                if jar.parent != Path('/data/mods') or jar.parent.is_symlink() or jar.is_symlink() or not jar.is_file():
+                    continue
+                if jar.stat().st_size > 64 * 1024**2 or hashlib.sha256(jar.read_bytes()).hexdigest() != item['digest']:
+                    continue
+                backup = jar.with_suffix('.jar.disabled')
+                if not os.path.lexists(backup):
+                    jar.rename(backup)
+                    print('[MSM] Disabled client-only override: ' + jar.name, flush=True)
         sys.exit(result.returncode)

@@ -797,7 +797,12 @@ async function installResolved(
   const lib = await library.downloadToLibrary(downloadUrl, meta, { onProgress, actor, serverId });
   // Post-download check with the real size: catches servers that omit content-length.
   indexer.assertUnderQuota(server, lib.size_bytes);
-  const { filename } = await library.installToServer(lib.id, serverId, contentDir(server, kind));
+  const { filename } = await library.installToServer(
+    lib.id,
+    serverId,
+    contentDir(server, kind),
+    meta.manifestFile ? { filename: meta.filename } : {}
+  );
 
   const id = `sc_${nanoid(8)}`;
   db.run(

@@ -25,7 +25,12 @@ function plan(server, env) {
   if (
     !agent &&
     !modrinth.pinnedPack(env) &&
-    !(regional && (['VANILLA', 'FABRIC', 'MODRINTH'].includes(env.TYPE) || install.installerSpec(env)))
+    !(
+      regional &&
+      (packs.pinnedCurseforge(env) ||
+        ['VANILLA', 'FABRIC', 'MODRINTH'].includes(env.TYPE) ||
+        install.installerSpec(env))
+    )
   )
     return null;
   const dir = stage(server.id);
@@ -55,6 +60,7 @@ function reset(id) {
   for (const name of ['ready', 'failed', 'client-files', 'installer.jar', 'server.jar', 'authlib-injector.jar'])
     fs.rmSync(safeJoin(dir, name), { force: true });
   fs.writeFileSync(safeJoin(dir, 'progress'), '');
+  fs.writeFileSync(safeJoin(dir, 'downloads.jsonl'), '');
 }
 
 // Start only AFTER Docker reports the container started. The launcher is PID 1
@@ -84,9 +90,24 @@ async function run(id, config) {
         return [pair.slice(0, i), pair.slice(i + 1)];
       })
     );
-    await sources.tracking.run({ log, current, serverId: id }, async () => {
+    const record = (row) => {
+      if (current())
+        fs.appendFileSync(
+          safeJoin(dir, 'downloads.jsonl'),
+          JSON.stringify({ at: new Date().toISOString(), ...row }) + '\n'
+        );
+    };
+    await sources.tracking.run({ log, current, serverId: id, record }, async () => {
       const files = label === 'agent' ? [await auth.agentFile()] : [];
       if (!current()) return;
+      if (sources.policy().domestic && packs.pinnedCurseforge(env)) {
+        fs.rmSync(safeJoin(dir, 'pack'), { recursive: true, force: true });
+        try {
+          files.push(...(await packs.prepareNativeCurseforge(id, env, dir, log)));
+        } catch (err) {
+          log('Using original CurseForge installer (' + (err.code || err.name) + ')');
+        }
+      }
       if (modrinth.pinnedPack(env)) {
         log('Checking Modrinth server compatibility');
         // Regional installs already have a verified index. Only probe the

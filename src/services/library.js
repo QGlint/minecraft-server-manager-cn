@@ -42,7 +42,11 @@ const MAX_DOWNLOAD_BYTES = 8 * 1024 ** 3;
  * strongest digest and a mismatch aborts the install.
  * Returns the library_files row (existing row when the hash already exists).
  */
-async function downloadToLibrary(url, meta, { onProgress = () => {}, actor = 'system', serverId = null } = {}) {
+async function downloadToLibrary(
+  url,
+  meta,
+  { onProgress = () => {}, actor = 'system', serverId = null, partial = null, allowSegments = true } = {}
+) {
   const category = meta.category || 'mod';
   const expected = contentHashes.strongest(meta.expectedHashes);
   // Platform resolution (including distribution permissions) has already run.
@@ -72,14 +76,20 @@ async function downloadToLibrary(url, meta, { onProgress = () => {}, actor = 'sy
   // SSRF-guarded: rejects private/loopback/link-local targets and re-checks every
   // redirect hop, so a user-supplied "direct" URL can't reach internal services.
   const route =
-    expected && ['modrinth', 'curseforge'].includes(meta.platform) && require('./downloads/platform').mapped(url);
+    expected &&
+    (meta.manifestFile || ['modrinth', 'curseforge'].includes(meta.platform)) &&
+    require('./downloads/platform').mapped(url);
   let res;
   if (route && [40, 64, 128].includes(expected.hex.length)) {
     const cached = await downloadCache.artifact({
       ...route,
       digest: expected.hex,
       serverId,
-      limit: MAX_DOWNLOAD_BYTES,
+      limit:
+        Number.isSafeInteger(meta.size) && meta.size > 0 ? Math.min(meta.size, MAX_DOWNLOAD_BYTES) : MAX_DOWNLOAD_BYTES,
+      size: meta.size,
+      partial,
+      allowSegments,
       onProgress: (receivedBytes) => onProgress({ receivedBytes, totalBytes: 0 }),
     });
     const stat = await fsp.stat(cached);

@@ -218,7 +218,7 @@ function init(serverId, serverType, mcVersion, serverLoader, cfEnabled) {
   // ---- Import zip: .mrpack / CurseForge modpack export / hand-assembled jar zip ----
   const zipInput = document.createElement('input');
   zipInput.type = 'file';
-  zipInput.accept = '.zip,.mrpack';
+  zipInput.accept = '.zip,.mrpack,.json';
   zipInput.className = 'hidden';
   document.body.appendChild(zipInput);
   document.getElementById('mods-import-zip')?.addEventListener('click', () => zipInput.click());
@@ -292,7 +292,11 @@ function init(serverId, serverType, mcVersion, serverLoader, cfEnabled) {
       const row = document.createElement('label');
       row.className = 'flex items-center gap-2.5 rounded-md border border-line bg-raised p-2 text-sm';
       const checked = isPack
-        ? item.resolved && item.downloadable && !item.installed
+        ? item.resolved &&
+          item.downloadable &&
+          !item.installed &&
+          item.required !== false &&
+          !['wrong-loader', 'wrong-mc', 'wrong-kind'].includes(item.verdict?.status)
         : item.verdict && item.verdict.status === 'ok' && !item.installed;
       row.innerHTML = `
         <input type="checkbox" class="msm-check shrink-0" ${checked ? 'checked' : ''} ${isBlocked || missing ? 'disabled' : ''}>

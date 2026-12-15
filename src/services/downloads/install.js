@@ -79,7 +79,11 @@ function libraries(...profiles) {
   for (const profile of profiles)
     for (const lib of profile.libraries || []) {
       const a = lib.downloads?.artifact;
-      if (!a || !/^[a-f0-9]{40}$/.test(a.sha1) || !/^(?:[a-zA-Z0-9_+-][\w.+-]*\/)+[\w+-][\w.+-]*\.jar$/.test(a.path))
+      if (
+        !a ||
+        !/^[a-f0-9]{40}$/.test(a.sha1) ||
+        !/^(?:[a-zA-Z0-9_+-][\w.+-]*\/)+[\w+-][\w.+-]*\.(?:jar|zip)$/.test(a.path)
+      )
         continue;
       const match = repositories.find(([prefix]) => a.url === prefix + a.path);
       if (!match) continue;

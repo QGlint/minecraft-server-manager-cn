@@ -508,7 +508,7 @@ async function ensureOwnership(id) {
  * @param {{ actor?: string, rebuilt?: boolean }} [opts] rebuilt: the caller just
  *   built this container (recreate of a running server), so don't build again.
  */
-async function startServerImpl(id, { actor = 'system', rebuilt = false, allowSwitch = false } = {}) {
+async function startServerImpl(id, { actor = 'system', rebuilt = false, allowSwitch = false, confirmed = null } = {}) {
   const server = mustGet(id);
   await ensureOwnership(id);
   const info = await containers.inspectStatus(id);
@@ -528,7 +528,7 @@ async function startServerImpl(id, { actor = 'system', rebuilt = false, allowSwi
     const { started } = await recreateServerImpl(id, { actor, quiet: true });
     if (started) return;
   }
-  await single.takePort(id, actor, allowSwitch);
+  await single.takePort(id, actor, allowSwitch, confirmed);
   await containers.startContainer(id);
   markStarted(id, actor);
 }

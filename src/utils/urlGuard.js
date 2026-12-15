@@ -207,6 +207,7 @@ function pinnedRequest(u, address, options = {}) {
         method,
         headers,
         signal,
+        family,
         hostname: u.hostname.replace(/^\[|\]$/g, ''),
         port: u.port || (u.protocol === 'https:' ? 443 : 80),
         path: `${u.pathname}${u.search}`,
@@ -216,6 +217,7 @@ function pinnedRequest(u, address, options = {}) {
         if (idleTimeout) res.setTimeout(idleTimeout, () => res.destroy(timeoutError()));
         resolve({
           hostname: u.hostname,
+          family,
           status: res.statusCode,
           ok: res.statusCode >= 200 && res.statusCode < 300,
           headers: { get: (name) => res.headers[String(name).toLowerCase()] ?? null },
@@ -244,19 +246,50 @@ function pinnedRequest(u, address, options = {}) {
  * address (see the file header for why that pin matters). `allowPrivate` is
  * forwarded to the validation step. `maxRedirects: 0` (the self-hosted-LLM
  * caller's choice) rejects any redirect instead of following it.
+ * @param {string|URL} rawUrl
+ * @param {Parameters<typeof pinnedRequest>[2] & {
+ *   allowPrivate?: boolean, maxRedirects?: number, httpsOnly?: boolean,
+ *   preferV6?: boolean, rangeFor?: {url:string,value:string},
+ *   beforeHop?: (host:string) => void
+ * }} [options]
  */
 async function safeFetch(rawUrl, options = {}) {
-  const { allowPrivate = false, maxRedirects = MAX_REDIRECTS, httpsOnly = false, ...requestOptions } = options;
+  const {
+    allowPrivate = false,
+    maxRedirects = MAX_REDIRECTS,
+    httpsOnly = false,
+    preferV6 = false,
+    rangeFor = null,
+    beforeHop = null,
+    ...requestOptions
+  } = options;
   let current = String(rawUrl);
   for (let hop = 0; hop <= maxRedirects; hop++) {
     const { u, host } = parseHttpUrl(current);
     if (httpsOnly && u.protocol !== 'https:') throw httpError(400, 'HTTPS required');
     const addrs = await resolveValidated(host, { allowPrivate });
-    const res = await pinnedRequest(u, addrs[0], requestOptions);
+    beforeHop?.(u.host);
+    const opts =
+      rangeFor?.url === u.href
+        ? { ...requestOptions, headers: { ...requestOptions.headers, Range: rangeFor.value } }
+        : requestOptions;
+    const addr = preferV6 && addrs.find((a) => net.isIPv6(a));
+    let res;
+    try {
+      res = await pinnedRequest(u, addr || addrs[0], opts);
+    } catch (err) {
+      const v4 = addr && addrs.find((a) => net.isIPv4(a));
+      if (!v4 || opts.signal?.aborted) throw err;
+      res = await pinnedRequest(u, v4, opts);
+    }
     const location = res.status >= 300 && res.status < 400 ? res.headers.get('location') : null;
     if (!location) return res;
     await res.body.cancel();
-    current = new URL(location, current).toString();
+    // Node exposes raw header octets as latin1. Some mirrors return raw
+    // UTF-8 filenames in Location. Preserve those bytes rather than encoding
+    // the latin1 representation a second time. Revalidate every hop above.
+    const target = location.replace(/[\x80-\xff]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+    current = new URL(target, current).toString();
   }
   throw httpError(502, `Too many redirects (more than ${maxRedirects})`);
 }

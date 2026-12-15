@@ -98,6 +98,7 @@ function init() {
   const source = document.getElementById('download-source');
   if (source) {
     const base = document.getElementById('mirror-url');
+    const modMirror = document.getElementById('mod-mirror');
     const save = document.getElementById('download-save');
     const toggle = () => base.classList.toggle('hidden', source.value !== 'custom');
     source.addEventListener('change', toggle);
@@ -106,12 +107,17 @@ function init() {
         if (!data.ok) throw new Error();
         source.value = data.mode;
         base.value = data.base;
+        modMirror.value = data.modMirror || '';
         toggle();
         save.disabled = false;
       })
       .catch(() => toast('Could not load download settings.', { kind: 'error' }));
     save.addEventListener('click', async () => {
-      const res = await post('/api/settings/downloads', { mode: source.value, base: base.value.trim() });
+      const res = await post('/api/settings/downloads', {
+        mode: source.value,
+        base: base.value.trim(),
+        modMirror: modMirror.value.trim(),
+      });
       if (res?.ok) {
         toast('Download source saved.');
         downloadStatus().catch(() => toast('Could not load download settings.', { kind: 'error' }));

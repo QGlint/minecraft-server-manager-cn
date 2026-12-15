@@ -178,3 +178,330 @@ test('prefetch respects native image, pack and manual rules with force-includes 
   assert.equal(include({ path: 'mods/shared.jar' }), true);
   assert.ok(selector(rules, 'other', {}, [])({ path: 'mods/map.jar' }));
 });
+
+test('bare index resolves exact secondary artifacts through the MSM library without fetching a pack', async (t) => {
+  const data = Buffer.from('exact secondary build');
+  const hashes = { sha1: crypto.createHash('sha1').update(data).digest('hex'), sha512: sha512(data) };
+  const env = { MODRINTH_LOADER: 'forge', VERSION: '1.20.1' };
+  const entry = {
+    path: 'mods/renamed.jar',
+    hashes,
+    fileSize: data.length,
+    downloads: ['https://example.com/old-link.jar'],
+  };
+  const text = JSON.stringify({
+    game: 'minecraft',
+    dependencies: { minecraft: '1.20.1', forge: '47.4.10' },
+    files: [entry, { ...entry, path: 'mods/client.jar', env: { server: 'unsupported' } }],
+  });
+  const dir = dataPath('stage', 'index');
+  fs.mkdirSync(dir, { recursive: true });
+  const lookup = t.mock.method(api, 'getVersionsByHashes', async (list) => {
+    assert.deepEqual(list, [hashes.sha1]);
+    return {
+      [hashes.sha1]: {
+        id: 'abcdefgh',
+        project_id: '12345678',
+        files: [
+          { primary: true, url: cdn + 'wrong.jar', hashes: { ...hashes, sha512: 'f'.repeat(128) } },
+          { url: cdn + 'secondary.jar', hashes, size: data.length },
+        ],
+      },
+    };
+  });
+  t.mock.method(api, 'getProjectsBulk', async () => ({ 12345678: { title: 'Pinned' } }));
+  t.mock.method(install, 'prepare', async () => []);
+  const download = t.mock.method(require('../src/services/library'), 'downloadToLibrary', async (url, meta) => {
+    assert.equal(url, cdn + 'secondary.jar');
+    assert.equal(meta.fileId, 'abcdefgh');
+    assert.deepEqual(meta.expectedHashes, hashes);
+    assert.equal(meta.filename, 'renamed.jar');
+    fs.writeFileSync(path.join(dir, 'library.jar'), data);
+    return { rel_path: 'stage/index/library.jar' };
+  });
+  const result = await packs.prepareIndex('srv_index', {
+    dir,
+    text,
+    slug: 'index',
+    rules: {},
+    env,
+    exclusions: async () => [],
+    log: () => {},
+  });
+  assert.equal(lookup.mock.callCount(), 1);
+  assert.equal(download.mock.callCount(), 1);
+  assert.deepEqual(result.ready, { 0: true });
+  assert.equal(result.total, 1);
+  assert.deepEqual(fs.readFileSync(path.join(result.stage, '0')), data);
+});
+
+test('large public files use bounded ranges on the canonical CDN and verify the reassembled bytes', async (t) => {
+  const { CHUNK } = require('../src/services/downloads/segments');
+  const { tracking } = require('../src/services/downloads/sources');
+  const data = Buffer.concat([1, 2, 3, 4, 5].map((n) => Buffer.alloc(n === 5 ? 239 : CHUNK, n)));
+  const url = cdn + 'big.jar';
+  const log = [];
+  let pending = 0,
+    peak = 0;
+  const stub = t.mock.method(guard, 'safeFetch', async (target, opts) => {
+    const range = opts.rangeFor?.value || opts.headers.Range;
+    if (target !== url) {
+      assert.equal(opts.headers.Range, undefined);
+      assert.equal(opts.rangeFor.url, url);
+    }
+    const [start, end] = range.slice(6).split('-').map(Number);
+    peak = Math.max(peak, ++pending);
+    await new Promise((r) => setImmediate(r));
+    pending--;
+    return Object.assign(
+      new Response(data.subarray(start, end + 1), {
+        status: 206,
+        headers: { 'content-range': 'bytes ' + start + '-' + end + '/' + data.length },
+      }),
+      { hostname: 'cdn.modrinth.com', family: 4 }
+    );
+  });
+  const spec = { ...mapped(url), digest: sha512(data), size: data.length, limit: data.length };
+  const file = await tracking.run({ record: (row) => log.push(row), log: () => {} }, () => cache.artifact(spec));
+  assert.equal(stub.mock.callCount(), 5);
+  assert.equal(peak, 3);
+  assert.deepEqual(fs.readFileSync(file), data);
+  assert.equal(log.at(-1).status, 'verified');
+  assert.equal(log.at(-1).bytes, data.length);
+  assert.deepEqual(log.at(-1).routes, ['cdn.modrinth.com/IPv4']);
+});
+
+test('failed ranges resume sequentially from the last verified-length prefix', async (t) => {
+  const { CHUNK, MIN } = require('../src/services/downloads/segments');
+  const data = Buffer.alloc(MIN + CHUNK, 55);
+  const url = cdn + 'retry.jar';
+  let resumed = false;
+  t.mock.method(guard, 'safeFetch', async (target, opts) => {
+    if (opts.rangeFor)
+      return Object.assign(
+        new Response(data.subarray(0, CHUNK), {
+          status: 206,
+          headers: { 'content-range': 'bytes 0-' + (CHUNK - 1) + '/' + data.length },
+        }),
+        { hostname: 'cdn.modrinth.com' }
+      );
+    assert.equal(target, url);
+    if (!opts.headers.Range.endsWith('-')) return new Response('invalid range');
+    assert.equal(opts.headers.Range, 'bytes=' + CHUNK + '-');
+    resumed = true;
+    return new Response(data.subarray(CHUNK), {
+      status: 206,
+      headers: { 'content-range': 'bytes ' + CHUNK + '-' + (data.length - 1) + '/' + data.length },
+    });
+  });
+  const file = await cache.artifact({ ...mapped(url), digest: sha512(data), size: data.length, limit: data.length });
+  assert.deepEqual(fs.readFileSync(file), data);
+  assert.equal(resumed, true);
+});
+
+test('recover a failed hash POST by project ID, version ID and matching digests only', async (t) => {
+  const { resolveMrpackEntries } = require('../src/services/contentZip');
+  const f = { path: 'mods/local.jar', sha1: '1'.repeat(40), sha512: '2'.repeat(128), url: cdn + 'old.jar' };
+  const version = {
+    project_id: '12345678',
+    id: 'abcdefgh',
+    files: [{ url: cdn + 'actual.jar', hashes: { sha1: f.sha1, sha512: f.sha512 } }],
+  };
+  let status = 502;
+  t.mock.method(api, 'getVersionsByHashes', async () => {
+    throw Object.assign(new Error('POST failed'), { status });
+  });
+  const get = t.mock.method(api, 'getVersionsBulk', async (ids) => {
+    assert.deepEqual(ids, ['abcdefgh']);
+    return [version];
+  });
+  t.mock.method(api, 'getProjectsBulk', async () => ({}));
+  const resolve = async () => (await resolveMrpackEntries([f])).items[0];
+  assert.equal((await resolve()).downloadUrl, cdn + 'actual.jar');
+  version.project_id = 'wrong123';
+  assert.equal((await resolve()).projectId, null);
+  version.project_id = '12345678';
+  version.files[0].hashes.sha512 = '3'.repeat(128);
+  assert.equal((await resolve()).downloadUrl, f.url);
+  status = 429;
+  assert.equal((await resolve()).projectId, null);
+  assert.equal(get.mock.callCount(), 3);
+});
+
+test('backup metadata requests use only public pinned IDs and discard unrelated releases', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => {
+    throw new Error('network down');
+  });
+  const mirror = t.mock.method(guard, 'safeFetch', async (url) => {
+    const target = new URL(url);
+    assert.equal(target.origin + target.pathname, 'https://mod.mcimirror.top/modrinth/v2/versions');
+    assert.deepEqual(JSON.parse(target.searchParams.get('ids')), ['public01']);
+    return Response.json([{ id: 'public01' }, { id: 'injected' }]);
+  });
+  assert.deepEqual(await api.getVersionsBulk(['public01']), [{ id: 'public01' }]);
+  await assert.rejects(api.getVersionsBulk(['private/value']), /network down/);
+  assert.equal(mirror.mock.callCount(), 1);
+});
+
+test('a trailing pack index with a data descriptor resolves early without trusting corrupt bytes', async () => {
+  const { partialIndex } = require('../src/services/downloads/earlyIndex');
+  const text = JSON.stringify({ game: 'minecraft', files: [] });
+  const zip = await jarBuffer({ 'overrides/options.txt': crypto.randomBytes(2000), 'modrinth.index.json': text });
+  const offset = zip.indexOf('modrinth.index.json') - 30;
+  assert.equal(partialIndex(zip.subarray(offset), offset), text);
+  zip[offset + 30 + 19] ^= 1;
+  assert.equal(partialIndex(zip.subarray(offset), offset), null);
+});
+
+test('rename-safe local reuse checks the digest before making an independent copy', async (t) => {
+  const { tracking } = require('../src/services/downloads/sources');
+  const bytes = Buffer.from('verified local copy');
+  const digest = sha512(bytes);
+  const local = dataPath('library', 'renamed.jar');
+  fs.mkdirSync(path.dirname(local), { recursive: true });
+  fs.writeFileSync(local, bytes);
+  const db = require('../src/db');
+  const all = db.all;
+  t.mock.method(db, 'all', (sql, ...args) =>
+    sql.startsWith('SELECT rel_path FROM library_files') ? [{ rel_path: 'library/renamed.jar' }] : all(sql, ...args)
+  );
+  const net = t.mock.method(guard, 'safeFetch', async () => {
+    throw new Error('unexpected network');
+  });
+  const dest = await tracking.run({ serverId: 'srv_local' }, () =>
+    cache.artifact({ ...mapped(cdn + 'local.jar'), size: bytes.length, limit: bytes.length, digest })
+  );
+  fs.writeFileSync(local, 'replacement');
+  assert.deepEqual(fs.readFileSync(dest), bytes);
+  assert.equal(net.mock.callCount(), 0);
+});
+
+test('a configured digest mirror works without MCIM or upstream and always verifies', async (t) => {
+  const bytes = 'verified by digest',
+    digest = sha512(bytes);
+  const spec = mapped(cdn + 'test.jar', { domestic: true, modMirror: 'https://mirror.example/downloads' });
+  const fetch = t.mock.method(guard, 'safeFetch', async (url) => {
+    assert.equal(url, 'https://mirror.example/downloads/' + digest + '.jar');
+    return new Response(bytes);
+  });
+  const dest = await cache.artifact({ ...spec, size: bytes.length, limit: bytes.length, digest });
+  assert.equal(fs.readFileSync(dest, 'utf8'), bytes);
+  assert.equal(fetch.mock.callCount(), 1);
+});
+
+test('pack overrides use environment, matching crash evidence and force-includes, never names', async (t) => {
+  const { inspectOverrides } = require('../src/services/downloads/overrides');
+  const id = 'srv_clients';
+  const jar = await jarBuffer({ 'fabric.mod.json': JSON.stringify({ id: 'sample', environment: 'client' }) });
+  const root = dataPath('servers', id);
+  fs.mkdirSync(path.join(root, 'mods'), { recursive: true });
+  fs.mkdirSync(path.join(root, 'crash-reports'), { recursive: true });
+  const zip = path.join(root, 'fixture.mrpack');
+  fs.writeFileSync(
+    zip,
+    await jarBuffer({
+      'overrides/mods/client.jar': jar,
+      'overrides/mods/other.jar': 'same',
+      'overrides/mods/user.jar': 'user',
+    })
+  );
+  fs.writeFileSync(path.join(root, 'mods/other.jar'), 'same');
+  fs.writeFileSync(
+    path.join(root, 'crash-reports/crash-2026-12-15_10.00.00-fml.txt'),
+    '-- MOD sample --\nMod File: /data/mods/other.jar\nException message: java.lang.ClassNotFoundException: net.minecraft.client.renderer.Sprite\n'
+  );
+  t.mock.method(api, 'getVersionsByHashes', async () => ({}));
+  const skipped = async (env = {}) => (await inspectOverrides(id, zip, ['overrides/'], env)).map((m) => m.path).sort();
+  assert.deepEqual(await skipped(), ['mods/client.jar', 'mods/other.jar']);
+  fs.writeFileSync(path.join(root, 'mods/other.jar'), 'edit');
+  assert.deepEqual(await skipped({ MODRINTH_FORCE_INCLUDE_FILES: 'client.jar' }), []);
+});
+
+test('native CurseForge boot serves the verified archive and allowed required mods through the itzg repo', async (t) => {
+  const cf = require('../src/services/curseforgeApi');
+  const manifest = {
+    manifestType: 'minecraftModpack',
+    minecraft: { version: '1.21.1', modLoaders: [{ id: 'neoforge-21.1.248', primary: true }] },
+    files: [
+      { projectID: 11, fileID: 1234, required: true },
+      { projectID: 22, fileID: 5678, required: false },
+    ],
+  };
+  const root = dataPath('stage', 'cf-native');
+  fs.mkdirSync(dataPath('tmp'), { recursive: true });
+  fs.mkdirSync(root, { recursive: true });
+  const archive = await jarBuffer({ 'manifest.json': JSON.stringify(manifest) });
+  const bytes = Buffer.from('pinned curseforge file');
+  const hashes = (b) => [{ algo: 1, value: crypto.createHash('sha1').update(b).digest('hex') }];
+  const project = { slug: 'fixture', classId: 4471, modId: 900 };
+  const env = { TYPE: 'AUTO_CURSEFORGE', CF_SLUG: project.slug, CF_FILE_ID: '321' };
+  assert.equal(packs.pinnedCurseforge(env), true);
+  assert.equal(packs.pinnedCurseforge({ ...env, CF_DOWNLOADS_REPO: '/manual' }), false);
+  t.mock.method(cf, 'getModBySlug', async () => project);
+  t.mock.method(cf, 'getMod', async () => project);
+  t.mock.method(cf, 'getFile', async () => ({
+    modId: 900,
+    fileId: 321,
+    fileLength: archive.length,
+    hashes: hashes(archive),
+    downloadUrl: 'https://edge.forgecdn.net/files/123/4/fixture.zip',
+  }));
+  t.mock.method(cf, 'getFilesBulk', async () => [
+    {
+      fileId: 1234,
+      modId: 11,
+      fileLength: bytes.length,
+      hashes: hashes(bytes),
+      fileName: 'allowed.jar',
+      name: 'allowed',
+      downloadUrl: 'https://edge.forgecdn.net/files/123/5/allowed.jar',
+    },
+  ]);
+  t.mock.method(cf, 'getModsBulk', async () => []);
+  t.mock.method(install, 'prepare', async () => []);
+  const net = t.mock.method(guard, 'safeFetch', async (url) => new Response(url.endsWith('.zip') ? archive : bytes));
+  await packs.prepareNativeCurseforge('srv_cfnative', env, root, () => {});
+  assert.deepEqual(fs.readFileSync(path.join(root, 'pack/curseforge.zip')), archive);
+  assert.deepEqual(fs.readFileSync(path.join(root, 'pack/downloads/mods/allowed.jar')), bytes);
+  assert.equal(net.mock.callCount(), 2);
+});
+
+test('a resumed pack requests its trailing manifest early and commits each range once in order', async (t) => {
+  const { CHUNK } = require('../src/services/downloads/segments');
+  const zip = await jarBuffer({
+    'overrides/assets.bin': crypto.randomBytes(5 * CHUNK),
+    'modrinth.index.json': '{"game":"minecraft","files":[]}',
+  });
+  const digest = sha512(zip);
+  const url = cdn + 'pack.mrpack';
+  fs.writeFileSync(path.join(cache.cacheDir(), digest + '.part'), zip.subarray(0, CHUNK));
+  const requests = [];
+  t.mock.method(guard, 'safeFetch', async (_, opts) => {
+    const [start, end] = (opts.rangeFor?.value || opts.headers.Range).slice(6).split('-').map(Number);
+    requests.push([start, end]);
+    return Object.assign(
+      new Response(zip.subarray(start, end + 1), {
+        status: 206,
+        headers: { 'content-range': 'bytes ' + start + '-' + end + '/' + zip.length },
+      }),
+      { hostname: 'cdn.modrinth.com' }
+    );
+  });
+  let index;
+  const file = await cache.artifact({
+    ...mapped(url),
+    size: zip.length,
+    limit: zip.length,
+    digest,
+    onBlock: (data, offset) => {
+      index = require('../src/services/downloads/earlyIndex').partialIndex(data, offset);
+    },
+  });
+  assert.equal(requests[1][1], zip.length - 1);
+  assert.equal(
+    requests.reduce((sum, [a, b]) => sum + b - a + 1, 0),
+    zip.length - CHUNK
+  );
+  assert.equal(JSON.parse(index).game, 'minecraft');
+  assert.deepEqual(fs.readFileSync(file), zip);
+});

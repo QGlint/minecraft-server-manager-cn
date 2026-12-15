@@ -15,7 +15,7 @@
       {{/if}}
       <button class="btn btn-sm" id="mods-search">{{{icon 'search' 'size-3.5'}}} Search Mods</button>
       {{#if server.loader}}{{#unless (eq server.loader 'paper')}}<a class="btn btn-sm" href="/servers/{{server.id}}/invites">{{{icon 'download' 'size-3.5'}}} Player pack (.mrpack)</a>{{/unless}}{{/if}}
-      <button class="btn btn-sm" id="mods-import-zip" data-tip="Modrinth .mrpack, CurseForge modpack export, or any zip of mod jars">{{{icon 'archive' 'size-3.5'}}} Import Zip</button>
+      <button class="btn btn-sm" id="mods-import-zip" data-tip="Modrinth or CurseForge manifest, pack archive, or ZIP of mod JARs">{{{icon 'archive' 'size-3.5'}}} Import Zip</button>
       <button class="btn btn-primary btn-sm" id="mods-add-url">{{{icon 'plus' 'size-3.5'}}} Add by URL</button>
       {{! button labels kept in sync with the modal titles in mods.js }}
     </div>

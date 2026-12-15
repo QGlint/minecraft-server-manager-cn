@@ -119,7 +119,7 @@
     <div class="mb-4 flex flex-wrap items-center gap-3 rounded-md border border-line p-3" id="wz-zip-card">
       <div class="min-w-0 flex-1">
         <div class="font-semibold">Import a manifest or modpack</div>
-        <div class="text-xs text-ink-faint">Select a .mrpack, modrinth.index.json, CurseForge export or JAR zip. Review the server mod plan before creating the server.</div>
+        <div class="text-xs text-ink-faint">Select a .mrpack, modrinth.index.json, manifest.json, CurseForge export or JAR zip. Review the server mod plan before creating the server.</div>
       </div>
       <button type="button" class="btn shrink-0" id="wz-zip-pick">Choose file</button>
     </div>
@@ -144,6 +144,7 @@
             Include beta releases
           </label>
         </div>
+        <button type="button" class="btn mb-0.5 hidden" id="wz-pack-review" data-tip="Download the pinned archive and select individual mods instead of a managed pack.">Review server mods</button>
         <button type="button" class="btn mb-0.5" id="wz-pack-details-btn">{{{icon 'book-open' 'size-4'}}} View Details</button>
       </div>
     </div>

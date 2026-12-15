@@ -10,6 +10,7 @@ const tracking = new (require('node:async_hooks').AsyncLocalStorage)();
 const BMCL = 'https://bmclapi2.bangbang93.com';
 const pending = new Map();
 const cooldown = new Map();
+const missing = new Map();
 let lastFallback = null;
 
 function diagnostics() {
@@ -36,7 +37,7 @@ function policy() {
   const domestic = mode === 'bmclapi' || (mode === 'auto' && settings.getCountry() === 'CN');
   const mirror = domestic ? BMCL : mode === 'custom' ? base : '';
   const suffix = mirror ? ':' + createHash('sha256').update(mirror).digest('hex').slice(0, 16) : '';
-  return { mode, base, mirror, suffix, domestic };
+  return { mode, base, mirror, suffix, domestic, modMirror: saved?.modMirror || '' };
 }
 
 function singleFlight(key, fn) {
@@ -60,17 +61,23 @@ async function request(
   url,
   {
     mirrorPath = '',
+    fileMirror = '',
     source = policy(),
     headers = {},
     timeout = 10000,
     guarded = false,
+    preferV6 = false,
+    rangeFor = () => null,
     rangeStart = () => Number(0),
   } = {},
   consume
 ) {
-  const candidates = mirrorPath && source.mirror ? [source.mirror + mirrorPath, url] : [url];
+  const candidates = [
+    ...new Set([fileMirror, mirrorPath && source.mirror ? source.mirror + mirrorPath : '', url].filter(Boolean)),
+  ];
   let failure;
-  for (const target of candidates) {
+  for (const [i, target] of candidates.entries()) {
+    if (target !== url && missing.get(target) > Date.now()) continue;
     const mirror = target !== url;
     const host = new URL(target).host;
     if (cooldown.get(host) > Date.now()) {
@@ -86,10 +93,20 @@ async function request(
       },
       signal: AbortSignal.timeout(timeout),
     };
+    const beforeHop = (next) => {
+      if (cooldown.get(next) > Date.now()) throw httpError(503, 'Download source is cooling down: ' + next);
+    };
     try {
       const res =
         mirror || guarded
-          ? await guard.safeFetch(target, { ...opts, httpsOnly: true, idleTimeout: 15000 })
+          ? await guard.safeFetch(target, {
+              ...opts,
+              httpsOnly: true,
+              idleTimeout: 15000,
+              preferV6,
+              rangeFor: rangeFor(),
+              beforeHop,
+            })
           : await fetch(target, opts);
       if (!res.ok) {
         const retry = res.headers.get('retry-after');
@@ -101,13 +118,21 @@ async function request(
         await res.body?.cancel();
         throw Object.assign(httpError(502, 'HTTP ' + res.status + ' from ' + host), { code: 'HTTP ' + res.status });
       }
+      if (mirror) res.entryUrl = target;
       return await consume(res, mirror);
     } catch (err) {
       failure = opts.signal.aborted ? Object.assign(httpError(504, 'Download timed out'), { code: 'ETIMEDOUT' }) : err;
+      if (failure.code === 'CANCELLED') throw failure;
       if (mirror) {
+        if (failure.code === 'HTTP 404') {
+          if (missing.size >= 2048) missing.delete(missing.keys().next().value);
+          missing.set(target, Date.now() + 10 * 60 * 1000);
+        }
         const reason = failure.code || (failure instanceof SyntaxError ? 'INVALID_METADATA' : failure.name);
         lastFallback = { host, reason, at: Date.now() };
-        tracking.getStore()?.log('Mirror ' + host + ' failed (' + reason + '), retrying ' + new URL(url).host);
+        tracking
+          .getStore()
+          ?.log('Mirror ' + host + ' failed (' + reason + '), retrying ' + new URL(candidates[i + 1]).host);
         logger.warn('Mirror request failed, trying upstream.', {
           host,
           reason,

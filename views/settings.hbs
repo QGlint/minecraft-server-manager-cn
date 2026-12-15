@@ -83,6 +83,9 @@
           <input type="url" class="input hidden" id="mirror-url" aria-label="Mirror URL" placeholder="https://mirror.example.org">
           <button class="btn" id="download-save" disabled>Save download source</button>
         </div>
+        <label for="mod-mirror" class="label mt-2">Optional mod file mirror (China mode)</label>
+        <input type="url" class="input" id="mod-mirror" placeholder="https://mirror.example.org/downloads">
+        <p class="help">Checks verified files by digest before public mirrors. Leave blank for automatic selection.</p>
         <p id="download-status" class="help break-words" aria-live="polite"></p>
         <p class="help">Automatic uses BMCLAPI in mainland China. Mirrors must support BMCLAPI paths. Unsupported resources use their original sources.</p>
       </div>

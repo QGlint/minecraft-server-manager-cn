@@ -735,7 +735,7 @@ test('switching modes saves every world, keeps the selected server, and restores
     return 'cid';
   });
   t.mock.method(containers, 'startContainer', async (id) => {
-    assert.equal(active.size, 0);
+    if (single.enabled()) assert.equal(active.size, 0);
     active.add(id);
   });
   const url = '/api/settings/server-mode';
@@ -760,12 +760,32 @@ test('switching modes saves every world, keeps the selected server, and restores
   assert.equal(row('srv_b').port_game, P(1));
   await assert.rejects(servers.changeGamePort('srv_b', P(3)), /fixed/);
   await assert.rejects(servers.startServer('srv_a', { actor: 'scheduler' }), /Stop the running server/);
-  await servers.startServer('srv_a', { allowSwitch: true, actor: 'admin' });
+  const start = (id, decision, user = cookie) =>
+    app.req('POST', '/api/servers/' + id + '/start', { cookie: user, body: decision ? { singleMode: decision } : {} });
+  actions.length = 0;
+  const conflict = await start('srv_a');
+  assert.equal(conflict.status, 409);
+  assert.equal(conflict.json.code, 'SINGLE_MODE_CONFLICT');
+  assert.deepEqual(
+    conflict.json.running.map((s) => s.id),
+    ['srv_b']
+  );
+  assert.equal((await start('srv_a', { action: 'replace', confirmed: ['srv_c'] })).status, 409);
+  assert.equal((await start('srv_a', { action: 'replace', confirmed: ['srv_b'] }, opCookie)).status, 403);
+  assert.deepEqual(actions, []);
+  assert.equal((await start('srv_a', { action: 'replace', confirmed: ['srv_b'] })).status, 200);
+  assert.deepEqual(actions, ['rcon-cli save-all flush srv_b', 'stop srv_b']);
   assert.deepEqual([...active], ['srv_a']);
-  await single.change(false, ['srv_a'], undefined, 'admin');
-  assert.equal(built.at(-1).ports.game, P(0));
-  assert.equal(built.at(-1).resources.memoryMb, 1536);
-  assert.equal(built.at(-1).env.MEMORY, '1024M');
+  assert.equal(single.enabled(), true);
+  assert.equal((await start('srv_b')).status, 409);
+  const multi = await start('srv_b', { action: 'multi', confirmed: ['srv_a'] });
+  assert.equal(multi.status, 200, multi.text);
+  assert.deepEqual([...active], ['srv_a', 'srv_b']);
+  assert.deepEqual(actions.slice(2), ['rcon-cli save-all flush srv_a', 'stop srv_a']);
+  assert.equal(built.at(-2).ports.game, P(0));
+  assert.equal(built.at(-1).ports.game, P(1));
+  assert.equal(built.at(-2).resources.memoryMb, 1536);
+  assert.equal(built.at(-2).env.MEMORY, '1024M');
   assert.equal(single.enabled(), false);
 });
 

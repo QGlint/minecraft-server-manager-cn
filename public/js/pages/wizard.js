@@ -171,7 +171,7 @@ function init() {
 
   const browser = initModBrowser();
   const packPicker = initPackPicker();
-  const zipPicker = initZipUpload();
+  const zipPicker = initZipUpload(packPicker);
   initPortCheck();
   refreshPanels();
 
@@ -995,7 +995,7 @@ function raiseResourceFloor(minHeapMb, minQuotaGb) {
 
 // ---- From-modpack "Custom zip": CF export or hand-assembled jar zip ---------
 
-function initZipUpload() {
+function initZipUpload(packPicker) {
   const card = document.getElementById('wz-zip-card');
   if (!card) return null;
   const pickBtn = document.getElementById('wz-zip-pick');
@@ -1019,15 +1019,38 @@ function initZipUpload() {
     if (!input.files.length) return;
     const file = input.files[0];
     input.value = '';
-    const restore = setBusy(pickBtn, 'Reading zip…');
+    const fd = new FormData();
+    fd.append('file', file);
+    await preview(pickBtn, file.name, { body: fd });
+  });
+
+  const review = document.getElementById('wz-pack-review');
+  review?.addEventListener('click', async () => {
+    const current = packPicker?.getSelection()?.resolved;
+    if (!current) return;
+    const { platform, projectId, versionId } = current;
+    const body = JSON.stringify({ platform, projectId, versionId });
+    await preview(review, current.projectName, { headers: { 'Content-Type': 'application/json' }, body }, current);
+  });
+
+  let sequence = 0;
+  async function preview(button, filename, options, current = null) {
+    const ticket = ++sequence;
+    const restore = setBusy(button, 'Reading zip…');
     try {
-      const fd = new FormData();
-      fd.append('file', file);
-      const res = await fetch('/api/mods/zip-preview', { method: 'POST', body: fd });
+      const res = await fetch('/api/mods/zip-preview', { method: 'POST', ...options });
+      if (
+        ticket !== sequence ||
+        (current &&
+          (packPicker?.getSelection()?.resolved !== current ||
+            document.getElementById('wz-pack-version')?.value !== current.versionId))
+      )
+        return;
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.ok) throw new Error(data.error || `Could not read the zip (${res.status})`);
       state = {
         uploadToken: data.uploadToken,
+        catalog: Boolean(current),
         preview: data.preview,
         loader: data.preview.inferred.loader,
         mcVersion: data.preview.inferred.mcVersion,
@@ -1039,18 +1062,20 @@ function initZipUpload() {
         nativeLoader: false,
       };
       document.getElementById('wz-pack-selected')?.classList.add('hidden'); // zip replaces any picked pack
-      render(file.name);
+      render(filename);
     } catch (err) {
       toast(err.message, { kind: 'error', timeout: 9000 });
     } finally {
       restore();
     }
-  });
+  }
 
   function clear() {
+    sequence++;
     state = null;
     selectedEl.classList.add('hidden');
     selectedEl.innerHTML = '';
+    if (packPicker?.getSelection()) document.getElementById('wz-pack-selected')?.classList.remove('hidden');
   }
 
   function render(filename) {
@@ -1089,7 +1114,7 @@ function initZipUpload() {
       : `Custom jar zip · ${bits.join(' · ')}${p.native && p.native.isPreparedServer ? ' · pre-installed server' : ''}`;
     selectedEl.querySelector('[data-role="remove"]').addEventListener('click', clear);
 
-    if (isMrpack) {
+    if (isPack) {
       const plan = document.createElement('details');
       plan.className = 'mt-3 rounded-md border border-line p-3 text-sm';
       const summary = document.createElement('summary');
@@ -1113,16 +1138,20 @@ function initZipUpload() {
         const box = document.createElement('input');
         box.type = 'checkbox';
         box.className = 'msm-check';
-        box.checked = !['wrong-loader', 'wrong-mc', 'wrong-kind'].includes(status);
+        const key = isMrpack ? item.path : item.fileId;
+        box.disabled = !item.resolved || !item.downloadable;
+        box.checked =
+          !box.disabled && item.required !== false && !['wrong-loader', 'wrong-mc', 'wrong-kind'].includes(status);
         const change = () => {
-          if (box.checked) chosen.add(item.path);
-          else chosen.delete(item.path);
+          if (box.checked) chosen.add(key);
+          else chosen.delete(key);
           update();
         };
-        if (box.checked) chosen.add(item.path);
+        if (box.checked) chosen.add(key);
         box.addEventListener('change', change);
-        const note =
-          status === 'ok'
+        const note = box.disabled
+          ? translate('Manual download required')
+          : status === 'ok'
             ? ''
             : status === 'unknown'
               ? translate('Unverified')
@@ -1141,6 +1170,7 @@ function initZipUpload() {
         list.append(hint);
       }
       update();
+      plan.open = Boolean(state.catalog);
       plan.append(summary, list);
       selectedEl.firstElementChild.append(plan);
     }
@@ -1443,6 +1473,9 @@ function initPackPicker() {
 
   function renderSummary() {
     const p = selection.resolved;
+    document
+      .getElementById('wz-pack-review')
+      ?.classList.toggle('hidden', !['modrinth', 'curseforge'].includes(p.platform));
     const bits = [];
     if (p.mcVersion) bits.push(`Minecraft ${escapeHtml(p.mcVersion)}`);
     const loader = (p.loaders || []).find((l) => ['fabric', 'forge', 'neoforge', 'quilt'].includes(l));

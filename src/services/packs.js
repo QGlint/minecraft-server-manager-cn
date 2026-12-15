@@ -37,11 +37,16 @@ function normalizeCurseforgeRef(ref) {
 async function resolvePack(platform, ref, { versionId = null, mcVersion, includeBeta = false } = {}) {
   if (platform === 'curseforge') {
     const project = await curseforge.resolveUrl(normalizeCurseforgeRef(ref));
+    if (project.classId && project.classId !== 4471) throw httpError(400, 'Select a CurseForge modpack project.');
+    const pin = versionId || project.fileId;
+    if (pin && !/^[1-9]\d{0,14}$/.test(String(pin))) throw httpError(400, 'Invalid CurseForge file ID.');
     const files = await curseforge.getFiles(project.modId, { mcVersion });
-    const file = versionId
-      ? await curseforge.getFile(project.modId, Number(versionId))
+    const file = pin
+      ? await curseforge.getFile(project.modId, Number(pin))
       : files.find((f) => f.releaseType === 'release') || files[0];
     if (!file) throw httpError(404, `No installable file found for ${project.name}`);
+    if ((file.modId != null && file.modId !== project.modId) || (pin && file.fileId !== Number(pin)))
+      throw httpError(400, 'This file does not belong to the selected modpack.');
     return {
       platform,
       projectRef: project.slug,

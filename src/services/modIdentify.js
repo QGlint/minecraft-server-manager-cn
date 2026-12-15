@@ -86,6 +86,7 @@ async function parseJarMeta(buffer) {
       const dep = j.depends && j.depends.minecraft;
       return {
         loader: 'fabric',
+        ...(j.environment === 'client' ? { clientOnly: true } : {}),
         kind: 'mod',
         modId: j.id || null,
         name: j.name || j.id || null,

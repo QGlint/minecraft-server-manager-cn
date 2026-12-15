@@ -17,7 +17,7 @@
 set -euo pipefail
 
 INSTALL_SH_VERSION='1.1.1'
-CN_TAG='v0.15.4'
+CN_TAG='v0.15.5'
 CN_IMAGE='ghcr.io/qglint/minecraft-server-manager-cn'
 
 # ---------------------------------------------------------------------------

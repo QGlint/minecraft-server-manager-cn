@@ -197,3 +197,23 @@ test('download DNS errors have a stable diagnostic code', async (t) => {
   });
   await assert.rejects(safeFetch('https://node.invalid/'), { code: 'DNS_LOOKUP_FAILED', status: 502 });
 });
+
+test('raw UTF-8 redirect filenames retain their original bytes and range eligibility', async (t) => {
+  const path = '/data/航空 学%20v2.mrpack';
+  const server = http.createServer((req, res) => {
+    if (req.url === '/start') {
+      res.writeHead(302, { Location: Buffer.from(path).toString('latin1') });
+      return res.end();
+    }
+    res.end(req.url + ' ' + req.headers.range);
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => server.close());
+  const base = 'http://127.0.0.1:' + server.address().port;
+  const url = new URL(path, base);
+  const result = await safeFetch(base + '/start', {
+    allowPrivate: true,
+    rangeFor: { url: url.href, value: 'bytes=0-20' },
+  });
+  assert.equal(await new Response(result.body).text(), url.pathname + ' bytes=0-20');
+});

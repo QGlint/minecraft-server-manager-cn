@@ -1,7 +1,7 @@
 // Minecraft Server Manager client entry. Shared behaviors live in ./lib/* - every page gets
 // the same modals, tooltips, toasts, dropdowns, and custom selects.
 
-import { setupServerMode } from './lib/serverMode.js';
+import { setupServerMode, chooseSingleModeStart } from './lib/serverMode.js';
 import { toast } from './lib/toast.js';
 import { friendlyError } from './lib/errors.js';
 import { openModal } from './lib/modal.js';
@@ -292,7 +292,12 @@ document.addEventListener('click', async (e) => {
     b.disabled = true;
   });
   if (action === 'stop') toast('Stopping. The world saves first…', { kind: 'info' });
-  const res = await api(`/api/servers/${id}/${action}`, 'POST');
+  const url = `/api/servers/${id}/${action}`;
+  let res = await api(url, 'POST');
+  if (action === 'start' && res.data?.code === 'SINGLE_MODE_CONFLICT') {
+    const decision = await chooseSingleModeStart(name, res.data.running);
+    if (decision) res = await api(url, 'POST', decision);
+  }
   if (res.ok) {
     const done = {
       start: 'started',
@@ -320,7 +325,8 @@ async function api(url, method = 'GET', body) {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || data.ok === false) {
-      toast(data.error || friendlyError(res), { kind: 'error', timeout: 8000 });
+      if (data.code !== 'SINGLE_MODE_CONFLICT')
+        toast(data.error || friendlyError(res), { kind: 'error', timeout: 8000 });
       return { ok: false, data };
     }
     return { ok: true, data };

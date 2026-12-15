@@ -7,6 +7,19 @@ its own dated entry.
 
 ## [Unreleased]
 
+## [0.15.5] - 2026-12-15
+
+- Preserve raw UTF-8 filenames across CDN redirects. Fetch the tail of large Modrinth packs early and check pinned dependencies while downloading the archive.
+- Reuse verified mod files across instances, support an optional digest mirror, and stage pinned CurseForge downloads for the image's native installer.
+- Inspect embedded override jars for client-only metadata and matching dedicated server crash evidence.
+- Ask before replacing the active server in single-server mode. Offer switching to multi-server mode and restoring saved ports, or saving and stopping the current server.
+- Apply local itzg image exclusions to manifest previews and imports. Keep pinned cross-loader dependencies for review when the pack includes Connector and Forgified Fabric API.
+- Preview pinned Modrinth and CurseForge archives with the MSM import API. Accept either platform's JSON manifest in the wizard, instance importer and standalone preparation command.
+- Preload digest-pinned Maven ZIP dependencies including Forge MCP configuration archives.
+- Resolve pinned Modrinth files through the same bulk lookup and verified library used by uploaded packs. Preserve secondary artifacts and custom filenames.
+- Support standalone index preparation with a per-file download log, including final hosts and measured transfer rates.
+- Resume large public Modrinth CDN downloads with bounded ranges and verify the complete digest before use.
+
 ## [0.15.4] - 2026-12-15
 
 - Apply image and modpack filters before prefetching, honor force-includes and use the verified full pack index when available.

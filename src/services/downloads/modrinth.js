@@ -96,6 +96,7 @@ function pinnedPack(env) {
 // dependencies in batches. Never exclude a whole project by a fuzzy slug.
 async function clientFiles(env, index = null) {
   let paths = index && pathsFromIndex(index);
+  if (!paths && index && !env.MODRINTH_VERSION) return [];
   if (!paths) {
     const version = await api.getVersion(env.MODRINTH_VERSION);
     if (version.id !== env.MODRINTH_VERSION) return [];

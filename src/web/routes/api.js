@@ -135,9 +135,45 @@ for (const action of ['start', 'stop', 'restart', 'kill', 'recreate']) {
     `/servers/:id/${action}`,
     requireCap('power'),
     asyncHandler(async (req, res, next) => {
-      await servers[`${action}Server`](req.params.id, {
-        actor: req.user.username,
-        allowSwitch: req.user.role === 'admin',
+      const actor = req.user.username;
+      const admin = req.user.role === 'admin';
+      const id = req.params.id;
+      let confirmed;
+      if (action === 'start') {
+        requireServer(id);
+        const choice = req.body?.singleMode;
+        if (choice && !admin) throw Object.assign(new Error('Administrator access required.'), { status: 403 });
+        if (choice) {
+          const decision = z
+            .object({ action: z.enum(['multi', 'replace']), confirmed: z.array(z.string()).min(1) })
+            .parse(choice);
+          const previous = decision.confirmed;
+          if (
+            !single.enabled() ||
+            previous.includes(id) ||
+            JSON.stringify((await single.active()).map((s) => s.id)) !== JSON.stringify(previous)
+          )
+            throw Object.assign(new Error('The running server list changed. Review it and try again.'), {
+              status: 409,
+            });
+          if (decision.action === 'multi') {
+            await single.change(false, previous, previous[0], actor);
+          } else confirmed = previous;
+        } else if (single.enabled()) {
+          const running = await single.active(id);
+          if (running.length) {
+            return res.status(409).json({
+              ok: false,
+              error: 'Single-server mode is active. Stop the running server first.',
+              ...(admin ? { code: 'SINGLE_MODE_CONFLICT', running } : {}),
+            });
+          }
+        }
+      }
+      await servers[`${action}Server`](id, {
+        actor,
+        allowSwitch: action === 'start' ? Boolean(confirmed) : admin,
+        confirmed,
       });
       res.json({ ok: true, server: publicServer(servers.getServer(req.params.id)) });
     })
@@ -676,18 +712,24 @@ router.get(
   '/settings/downloads',
   requireRoleKeys('admin'),
   asyncHandler(async (req, res) => {
-    const { mode, base, mirror } = downloadSources.policy();
+    const { mode, base, mirror, modMirror } = downloadSources.policy();
     const cache = await require('../../services/downloads/cache').summary();
-    res.json({ ok: true, mode, base, mirror, cache, ...downloadSources.diagnostics() });
+    res.json({ ok: true, mode, base, mirror, modMirror, cache, ...downloadSources.diagnostics() });
   })
 );
 router.post(
   '/settings/downloads',
   requireRoleKeys('admin'),
   asyncHandler(async (req, res) => {
-    const { mode, base } = z.object({ mode: z.string(), base: z.string().max(512).optional() }).parse(req.body);
+    const { mode, base, modMirror } = z
+      .object({ mode: z.string(), modMirror: z.string().max(512).optional(), base: z.string().max(512).optional() })
+      .parse(req.body);
     const source = downloadSources.validateSource(mode, base);
     if (source.base) await require('../../utils/urlGuard').assertPublicUrl(source.base);
+    if (modMirror) {
+      source.modMirror = downloadSources.validateSource('custom', modMirror).base;
+      await require('../../utils/urlGuard').assertPublicUrl(source.modMirror);
+    }
     settingsService.set('downloadSource', source);
     res.json({ ok: true });
   })
@@ -2482,6 +2524,7 @@ router.post(
     if (!req.file) throw Object.assign(new Error('No file uploaded'), { status: 400 });
     let preview;
     try {
+      if (/\.json$/i.test(req.file.originalname)) await contentZip.wrapIndex(req.file.path);
       preview = await contentZip.previewForServer(req.params.id, req.file.path);
     } catch (err) {
       await fsp.rm(req.file.path, { force: true }).catch(() => {});
@@ -3201,16 +3244,46 @@ router.post(
   '/mods/zip-preview',
   zipImportUpload.single('file'),
   asyncHandler(async (req, res, next) => {
-    if (!req.file) throw Object.assign(new Error('No file uploaded'), { status: 400 });
+    let file = req.file;
+    let expectedType = '';
+    let slug = '';
+    if (!file && req.is('application/json')) {
+      const { platform, projectId, versionId } = z
+        .discriminatedUnion('platform', [
+          z.object({
+            platform: z.literal('modrinth'),
+            projectId: z.string().regex(/^[a-zA-Z0-9]{8}$/),
+            versionId: z.string().regex(/^[a-zA-Z0-9]{8}$/),
+          }),
+          z.object({
+            platform: z.literal('curseforge'),
+            projectId: z.string().regex(/^[1-9]\d{0,14}$/),
+            versionId: z.string().regex(/^[1-9]\d{0,14}$/),
+          }),
+        ])
+        .parse(req.body);
+      const { archive, project } = await require('../../services/downloads/packs').catalogArchive(
+        platform,
+        projectId,
+        versionId
+      );
+      slug = project.slug;
+      expectedType = platform === 'modrinth' ? 'mrpack' : 'curseforge-pack';
+      const filename = 'modzip-' + zipNanoid(10) + '.zip';
+      const dest = dataPath('tmp', filename);
+      await fsp.copyFile(archive, dest, fs.constants.COPYFILE_EXCL);
+      file = { path: dest, filename, originalname: filename };
+    }
+    if (!file) throw Object.assign(new Error('No file uploaded'), { status: 400 });
     let preview;
     try {
-      if (/\.json$/i.test(req.file.originalname)) await contentZip.wrapIndex(req.file.path);
-      preview = await contentZip.previewStandalone(req.file.path);
+      if (/\.json$/i.test(file.originalname)) await contentZip.wrapIndex(file.path);
+      preview = await contentZip.previewStandalone(file.path, expectedType, slug);
     } catch (err) {
-      await fsp.rm(req.file.path, { force: true }).catch(() => {});
+      await fsp.rm(file.path, { force: true }).catch(() => {});
       throw err;
     }
-    res.json({ ok: true, preview, uploadToken: req.file.filename });
+    res.json({ ok: true, preview, uploadToken: file.filename });
   })
 );
 

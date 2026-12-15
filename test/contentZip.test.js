@@ -89,6 +89,120 @@ test('setup', async () => {
 
 // ---- parsePackManifest ----
 
+test('catalog preview reads a pinned Modrinth archive through the same MSM API', async (t) => {
+  const mr = require('../src/services/modrinthApi');
+  const cached = require('../src/services/downloads/cache');
+  const body = { platform: 'modrinth', projectId: 'project1', versionId: 'version1' };
+  const file = {
+    filename: 'pack.mrpack',
+    url: 'https://cdn.modrinth.com/data/project1/versions/version1/pack.mrpack',
+    hashes: { sha512: 'a'.repeat(128) },
+  };
+  const archive = await tempZip('catalog.mrpack', {
+    'modrinth.index.json': JSON.stringify({
+      game: 'minecraft',
+      dependencies: { minecraft: '1.21.1', neoforge: '21.1.90' },
+      files: [
+        { path: 'mods/chosen.jar', hashes: { sha1: 'b'.repeat(40) }, downloads: ['https://example.org/old.jar'] },
+      ],
+    }),
+  });
+  t.mock.method(mr, 'getProject', async () => ({ project_type: 'modpack', id: body.projectId, slug: 'test-pack' }));
+  t.mock.method(mr, 'getVersion', async () => ({ id: body.versionId, project_id: body.projectId, files: [file] }));
+  t.mock.method(mr, 'getVersionsByHashes', async () => ({
+    ['b'.repeat(40)]: { id: 'pinned01', project_id: 'mod00001', loaders: ['neoforge'], game_versions: ['1.21.1'] },
+  }));
+  t.mock.method(mr, 'getProjectsBulk', async () => ({ mod00001: { title: 'Picked by MSM' } }));
+  const download = t.mock.method(cached, 'artifact', async () => archive);
+  const result = await app.req('POST', '/api/mods/zip-preview', { cookie, body });
+  assert.equal(result.status, 200, result.text);
+  assert.equal(result.json.preview.pack.loaderVersion, '21.1.90');
+  assert.equal(result.json.preview.items[0].name, 'Picked by MSM');
+  assert.equal(result.json.preview.items[0].downloadUrl, undefined);
+  assert.match(result.json.uploadToken, /^modzip-/);
+  assert.equal(
+    (await app.req('POST', '/api/mods/zip-preview', { cookie, body: { ...body, versionId: 'version2' } })).status,
+    400
+  );
+  assert.equal(download.mock.callCount(), 1);
+});
+test('catalog archive and raw CF manifest share the MSM wizard and instance preview', async (t) => {
+  const cf = require('../src/services/curseforgeApi');
+  const cached = require('../src/services/downloads/cache');
+  const zip = await tempZip('catalog.zip', { 'manifest.json': JSON.stringify(MANIFEST) });
+  t.mock.method(cf, 'getMod', async () => ({ modId: 9, classId: 4471, slug: 'sample' }));
+  const release = {
+    modId: 9,
+    fileId: 18,
+    downloadUrl: 'https://edge.forgecdn.net/files/0/18/sample.zip',
+    hashes: [{ algo: 1, value: 'a'.repeat(40) }],
+  };
+  t.mock.method(cf, 'getFile', async () => release);
+  const get = t.mock.method(cached, 'artifact', async () => zip);
+  const body = { platform: 'curseforge', projectId: '9', versionId: '18' };
+  const serverId = app.seedServer('srv_manifest');
+  stubRegistries(CF_HANDLERS);
+  try {
+    const catalog = await app.req('POST', '/api/mods/zip-preview', { cookie, body });
+    assert.equal(catalog.status, 200, catalog.text);
+    assert.equal(catalog.json.preview.items[0].fileId, 1000);
+    assert.equal(catalog.json.preview.items[0].downloadUrl, undefined);
+    assert.equal(catalog.json.preview.items[1].downloadable, false);
+    for (const endpoint of ['/api/mods/zip-preview', '/api/servers/' + serverId + '/mods/import-zip/preview']) {
+      const form = new FormData();
+      form.append('file', new Blob([JSON.stringify(MANIFEST)]), 'manifest.json');
+      const response = await app.req('POST', endpoint, { cookie, form });
+      assert.equal(response.status, 200, response.text);
+      assert.deepEqual(
+        response.json.preview.items.map((e) => e.fileId),
+        [1000, 2000, 3000]
+      );
+      assert.equal(response.json.preview.pack.loaderVersion, '47.2.20');
+    }
+    release.downloadUrl = null;
+    assert.equal((await app.req('POST', '/api/mods/zip-preview', { cookie, body })).status, 403);
+    release.modId = 42;
+    assert.equal((await app.req('POST', '/api/mods/zip-preview', { cookie, body })).status, 400);
+    assert.equal(get.mock.callCount(), 1);
+  } finally {
+    unstub();
+  }
+});
+
+test('standalone CF pins use MSM bulk metadata, reject mismatches and report unavailable entries', async (t) => {
+  const cf = require('../src/services/curseforgeApi');
+  const data = Buffer.from('abc');
+  const release = {
+    modId: 100,
+    fileId: 1000,
+    fileName: 'alpha.jar',
+    downloadUrl: 'https://edge.forgecdn.net/files/1/1/alpha.jar',
+    fileLength: 3,
+    hashes: [{ algo: 1, value: require('node:crypto').createHash('sha1').update(data).digest('hex') }],
+  };
+  t.mock.method(cf, 'getFilesBulk', async () => [release, { ...release, modId: 999, fileId: 2000 }]);
+  t.mock.method(cf, 'getModsBulk', async () => []);
+  t.mock.method(require('../src/services/downloads/install'), 'prepare', async () => []);
+  const dir = dataPath('cf-stage');
+  fs.mkdirSync(dir, { recursive: true });
+  const download = t.mock.method(library, 'downloadToLibrary', async (url, meta) => {
+    assert.equal(meta.fileId, '1000');
+    assert.equal(meta.platform, 'curseforge');
+    fs.writeFileSync(dataPath('cf-stage', 'abc.jar'), data);
+    return { rel_path: 'cf-stage/abc.jar' };
+  });
+  const result = await require('../src/services/downloads/packs').prepareCurseforge('srv_manifest', {
+    dir,
+    text: JSON.stringify(MANIFEST),
+    log: () => {},
+  });
+  assert.deepEqual(result.ready, { 0: true });
+  assert.equal(result.filtered, 1);
+  assert.equal(result.total, 2);
+  assert.equal(result.entries[1].path, '200/2000');
+  assert.equal(download.mock.callCount(), 1);
+});
+
 test('parsePackManifest extracts loader, mc version and files', () => {
   const m = contentZip.parsePackManifest(JSON.stringify(MANIFEST));
   assert.equal(m.name, 'Kids Pack');

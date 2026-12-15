@@ -19,6 +19,12 @@ if [[ -s /msm/client-files ]]; then
   # Let the helper handle force-includes and existing user exclusions.
   export MODRINTH_EXCLUDE_FILES="${MODRINTH_EXCLUDE_FILES:+${MODRINTH_EXCLUDE_FILES},}$(</msm/client-files)"
 fi
+if [[ -f /msm/pack/curseforge.zip ]]; then
+  if [[ -s /msm/pack/cf-excludes ]]; then
+    export CF_OVERRIDES_EXCLUSIONS="${CF_OVERRIDES_EXCLUSIONS:+${CF_OVERRIDES_EXCLUSIONS},}$(</msm/pack/cf-excludes)"
+  fi
+  export CF_MODPACK_ZIP=/msm/pack/curseforge.zip CF_DOWNLOADS_REPO=/msm/pack/downloads
+fi
 if [[ -f /msm/server.jar ]]; then
   export TYPE=CUSTOM FAMILY=VANILLA CUSTOM_SERVER=/msm/server.jar
 fi

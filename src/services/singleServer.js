@@ -71,9 +71,15 @@ async function active(exceptId = '') {
   return running;
 }
 
-async function takePort(id, actor, allowSwitch) {
-  if (!enabled()) return;
+async function takePort(id, actor, allowSwitch, confirmed = null) {
+  const stale = () => httpError(409, 'The running server list changed. Review it and try again.');
+  if (!enabled()) {
+    if (confirmed) throw stale();
+    return;
+  }
   const others = await active(id);
+  // A rebuild can outlive the initial prompt. Never stop a newly started third server.
+  if (confirmed && JSON.stringify(others.map((s) => s.id)) !== JSON.stringify(confirmed)) throw stale();
   if (others.length && !allowSwitch)
     throw httpError(409, 'Single-server mode is active. Stop the running server first.');
   for (const other of others)

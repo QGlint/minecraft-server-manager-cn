@@ -180,15 +180,36 @@ async function getVersionsByHashes(hashes, algorithm = 'sha1') {
   return out;
 }
 
+// Only public project and release IDs can use the backup GET endpoint.
+// Private hash lists, custom URLs and credentials never go to the mirror.
+async function publicBatch(endpoint, ids, ttlMs) {
+  const search = { ids: JSON.stringify(ids) };
+  try {
+    return await mrFetch(endpoint, { search, ttlMs });
+  } catch (err) {
+    const sources = require('./downloads/sources');
+    const policy = sources.policy();
+    if (!policy.domestic || err.status === 429 || !ids.every((id) => /^[a-zA-Z0-9]{8}$/.test(id))) throw err;
+    const path = '/modrinth/v2' + endpoint + '?' + new URLSearchParams(search);
+    const res = await sources.request(
+      require('./downloads/platform').MCIM + path,
+      { guarded: true },
+      async (response) => {
+        const data = JSON.parse(await sources.readText(response, 8 * 1024 ** 2));
+        if (!Array.isArray(data)) throw err;
+        return data.filter((item) => ids.includes(item?.id));
+      }
+    );
+    return res;
+  }
+}
+
 /** Bulk project metadata (GET /v2/projects?ids=[…]), keyed by project id. */
 async function getProjectsBulk(ids) {
   const uniq = [...new Set(ids.filter(Boolean))];
   const out = {};
   for (let i = 0; i < uniq.length; i += BULK_CHUNK) {
-    const data = await mrFetch('/projects', {
-      search: { ids: JSON.stringify(uniq.slice(i, i + BULK_CHUNK)) },
-      ttlMs: 30 * 60 * 1000,
-    });
+    const data = await publicBatch('/projects', uniq.slice(i, i + BULK_CHUNK), 30 * 60 * 1000);
     for (const p of data || []) out[p.id] = p;
   }
   return out;
@@ -197,10 +218,7 @@ async function getProjectsBulk(ids) {
 async function getVersionsBulk(ids) {
   const out = [];
   for (let i = 0; i < ids.length; i += BULK_CHUNK) {
-    const versions = await mrFetch('/versions', {
-      search: { ids: JSON.stringify(ids.slice(i, i + BULK_CHUNK)) },
-      ttlMs: 60 * 60 * 1000,
-    });
+    const versions = await publicBatch('/versions', ids.slice(i, i + BULK_CHUNK), 60 * 60 * 1000);
     out.push(...versions);
   }
   return out;
