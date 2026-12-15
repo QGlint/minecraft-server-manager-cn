@@ -167,7 +167,13 @@ async function transfer({
             const host = res.hostname || entry;
             const origin = entry === host ? host : entry + ' → ' + host;
             log?.(
-              'Downloading ' + name + ' (' + origin + ')' + (received ? ' resuming at ' + received + ' bytes' : '')
+              'Downloading ' +
+                name +
+                ' (' +
+                origin +
+                ')' +
+                (multi ? ' [parallel ranges]' : '') +
+                (received ? ' resuming at ' + received + ' bytes' : '')
             );
             trace('start', { entry, host, offset: received, total, segmented: multi });
             let position = received;

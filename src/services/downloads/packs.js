@@ -8,6 +8,7 @@ const { readEntryBuffers } = require('../../utils/zip');
 const api = require('../modrinthApi');
 const sources = require('./sources');
 const cache = require('./cache');
+const segments = require('./segments');
 const install = require('./install');
 const { mapped } = require('./platform');
 const packRules = require('./packRules');
@@ -190,9 +191,11 @@ async function warmMods(id, env, text, slug, version, running, log) {
   log('MSM resolved ' + queue.length + ' pinned mods while downloading the pack');
   let budget = 4 * 1024 ** 3,
     errors = 0;
-  async function worker() {
+  async function worker(smallOnly) {
     while (running() && queue.length && errors < 4) {
-      const item = queue.shift();
+      // Give small files their own lane, even while a large file is slow.
+      if (smallOnly && queue.at(-1).size >= segments.MIN) break;
+      const item = smallOnly ? queue.pop() : queue.shift();
       if (item.size > budget || item.hashes.sha512 === api.primaryFile(version)?.hashes?.sha512) continue;
       const route = mapped(item.downloadUrl);
       if (!route) continue;
@@ -203,14 +206,14 @@ async function warmMods(id, env, text, slug, version, running, log) {
           digest: item.hashes.sha512,
           size: item.size,
           limit: item.size,
-          allowSegments: false,
+          allowSegments: true,
         });
       } catch {
         errors++;
       }
     }
   }
-  await Promise.all([worker(), worker()]);
+  await Promise.all([worker(false), worker(true)]);
 }
 
 async function prepare(id, env, dir, exclusions, log) {
@@ -235,7 +238,8 @@ async function prepare(id, env, dir, exclusions, log) {
     release = await catalogArchive('modrinth', env.MODRINTH_MODPACK, env.MODRINTH_VERSION, log, onBlock, dir);
   } finally {
     finished = true;
-    await warming;
+    // Do not stall the verified queue behind speculative network reads.
+    // The cache joins in-flight work by digest when each item is needed.
   }
   const { project, version, file, archive } = release;
   const indexName = 'modrinth.index.json';
@@ -430,9 +434,11 @@ async function stageFiles(id, { work, stage, loader, filtered, log }) {
     failures = 0;
   const selected = work.map(({ i }) => i);
   const total = work.length;
-  async function worker(queue, allowSegments = false) {
-    while (active() && queue.length && failures < 6) {
-      const { i, path, size, download, spec } = queue.shift();
+  async function worker(smallOnly = false) {
+    while (active() && work.length && failures < 6) {
+      if (smallOnly && work.at(-1).size >= segments.MIN) return;
+      const { i, path, size, download, spec } = smallOnly ? work.pop() : work.shift();
+      const allowSegments = !smallOnly;
       try {
         if (!download && !spec) {
           log('No verified public file for entry ' + i);
@@ -466,10 +472,10 @@ async function stageFiles(id, { work, stage, loader, filtered, log }) {
       log('Downloading mods ' + ++done + '/' + total);
     }
   }
-  // Start the largest files first. Only one worker can fan out into ranges,
-  // so slow CDN transfers don't block every other download in the pack.
+  // Two large transfers may use ranges. Reserve two workers for small
+  // files so an in-flight prefetch cannot hold the remaining manifest.
   work.sort((a, b) => b.size - a.size);
-  await Promise.all([worker(work, true), worker(work), worker(work)]);
+  await Promise.all([worker(), worker(), worker(true), worker(true)]);
   if (!active()) return null;
   const files = await install.prepare({ id }, loader, log);
   if (!active()) return null;

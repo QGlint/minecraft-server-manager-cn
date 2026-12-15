@@ -76,7 +76,7 @@ async function* stream(first, url, offset, size, count, onBlock = null) {
   try {
     for (let pos = offset; pos < size;) {
       if (ctx?.current?.() === false) throw Object.assign(new Error('Startup cancelled'), { code: 'CANCELLED' });
-      while ((onBlock || pos !== offset) && pending.size < width && next < tail) {
+      while ((onBlock || width > WIDTH || pos !== offset) && pending.size < width && next < tail) {
         const end = Math.min(next + CHUNK, tail) - 1;
         enqueue(next, end);
         next = end + 1;

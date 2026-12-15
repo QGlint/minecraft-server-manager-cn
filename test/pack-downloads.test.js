@@ -599,3 +599,78 @@ test('multiple trusted manifest URLs retain a working alternative and ignore dup
     false
   );
 });
+
+test('verified pack scheduling does not wait for a slow large prefetch and keeps ranges enabled', async (t) => {
+  const { MIN } = require('../src/services/downloads/segments');
+  const sha1 = '1'.repeat(40);
+  const data = Buffer.from('warm test');
+  const hashes = { sha1, sha512: sha512(data) };
+  const item = { path: 'mods/large.jar', hashes, fileSize: MIN + 10, downloads: [cdn + 'large.jar'] };
+  const text = JSON.stringify({
+    game: 'minecraft',
+    dependencies: { minecraft: '1.21.1', neoforge: '21.1.248' },
+    files: [item],
+  });
+  const dir = dataPath('stage', 'overlap');
+  fs.mkdirSync(dir, { recursive: true });
+  const archive = path.join(dir, 'test.zip');
+  fs.writeFileSync(archive, await jarBuffer({ 'modrinth.index.json': text }));
+  const file = { filename: 'sample.mrpack', url: cdn + 'sample.mrpack', hashes: { sha512: 'f'.repeat(128) } };
+  t.mock.method(api, 'getVersion', async () => ({
+    id: 'version1',
+    project_id: 'project1',
+    files: [file],
+    dependencies: [{ dependency_type: 'embedded', project_id: '12345678', version_id: 'abcdefgh' }],
+  }));
+  t.mock.method(api, 'getProject', async () => ({ id: 'project1', slug: 'sample', project_type: 'modpack' }));
+  t.mock.method(api, 'getVersionsByHashes', async () => ({
+    [sha1]: {
+      project_id: '12345678',
+      id: 'abcdefgh',
+      files: [{ hashes, url: cdn + 'large.jar', size: item.fileSize }],
+    },
+  }));
+  t.mock.method(api, 'getProjectsBulk', async () => ({}));
+  t.mock.method(require('../src/services/downloads/packRules'), 'imageRules', async () => ({}));
+  t.mock.method(install, 'prepare', async () => []);
+  const pending = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  let ranges = false,
+    waiting = false,
+    overlap = false;
+  t.mock.method(cache, 'artifact', async (spec) => {
+    if (spec.url.endsWith('.mrpack')) {
+      spec.onBlock(fs.readFileSync(archive), 0);
+      await started.promise;
+      return archive;
+    }
+    ranges = spec.allowSegments;
+    waiting = true;
+    started.resolve();
+    await pending.promise;
+    waiting = false;
+    return archive;
+  });
+  const timer = setTimeout(() => pending.resolve(), 1500);
+  t.after(() => {
+    clearTimeout(timer);
+    pending.resolve();
+  });
+  t.mock.method(require('../src/services/library'), 'downloadToLibrary', async () => {
+    fs.writeFileSync(path.join(dir, 'large.jar'), data);
+    return { rel_path: 'stage/overlap/large.jar' };
+  });
+  await packs.prepare(
+    'srv_overlap',
+    { MODRINTH_MODPACK: 'sample', MODRINTH_VERSION: 'version1' },
+    dir,
+    async () => {
+      overlap = waiting;
+      pending.resolve();
+      return [];
+    },
+    () => {}
+  );
+  assert.equal(ranges, true);
+  assert.equal(overlap, true);
+});
