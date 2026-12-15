@@ -28,5 +28,9 @@ if [[ -f /msm/installer.jar ]]; then
     FORGE) export FORGE_INSTALLER=/msm/installer.jar ;;
   esac
 fi
+if [[ -f /msm/pack/plan.json && -x /msm/bin/mc-image-helper ]]; then
+  export MSM_IMAGE_PATH="$PATH"
+  export PATH="/msm/bin:$PATH"
+fi
 echo '[MSM] Starting itzg installer'
 exec /image/scripts/start "$@"

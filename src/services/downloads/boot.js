@@ -9,6 +9,7 @@ const { toHostPath } = require('../../docker/hostPath');
 const sources = require('./sources');
 const install = require('./install');
 const modrinth = require('./modrinth');
+const packs = require('./packs');
 const auth = require('../gameAuth');
 const logger = require('../../logger')('download-boot');
 const LABEL = 'msm.downloads';
@@ -49,6 +50,7 @@ function reset(id) {
   const dir = stage(id);
   // Existing managed containers keep their bind across panel upgrades.
   // Refresh the launcher only while stopped so their next boot uses new rules.
+  fs.rmSync(safeJoin(dir, 'pack'), { recursive: true, force: true });
   fs.copyFileSync(path.join(__dirname, 'start.sh'), safeJoin(dir, 'start.sh'));
   for (const name of ['ready', 'failed', 'client-files', 'installer.jar', 'server.jar', 'authlib-injector.jar'])
     fs.rmSync(safeJoin(dir, name), { force: true });
@@ -91,6 +93,20 @@ async function run(id, config) {
           log('Modrinth metadata unavailable. Using pack rules.');
           return [];
         });
+        if (!current()) return;
+        if (sources.policy().domestic) {
+          fs.rmSync(safeJoin(dir, 'pack'), { recursive: true, force: true });
+          fs.mkdirSync(safeJoin(dir, 'bin'), { recursive: true });
+          const wrapper = safeJoin(dir, 'bin', 'mc-image-helper');
+          fs.copyFileSync(path.join(__dirname, 'helper.sh'), wrapper);
+          fs.chmodSync(wrapper, 0o755);
+          fs.copyFileSync(path.join(__dirname, 'pack.py'), safeJoin(dir, 'pack.py'));
+          try {
+            files.push(...(await packs.prepare(id, env, dir, excluded, log)));
+          } catch (err) {
+            log('Using original pack installer (' + (err.code || err.name) + ')');
+          }
+        }
         if (!current()) return;
         const dest = safeJoin(dir, 'client-files');
         fs.rmSync(dest, { force: true });

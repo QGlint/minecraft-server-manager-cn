@@ -516,10 +516,20 @@ async function previewForServer(serverId, zipPath) {
  * plus (for jar zips) the loader / MC version / content kind inferred from the
  * identified jars, so the wizard can prefill server creation.
  */
+async function wrapIndex(zipPath) {
+  if ((await fsp.stat(zipPath)).size > 2 * 1024 * 1024) throw httpError(413, 'Modrinth index exceeds 2 MiB.');
+  const text = await fsp.readFile(zipPath, 'utf8');
+  parseMrpackIndex(text);
+  const zip = require('archiver')('zip');
+  const finished = require('node:stream/promises').pipeline(zip, fs.createWriteStream(zipPath));
+  zip.append(text, { name: 'modrinth.index.json' });
+  await Promise.all([finished, zip.finalize()]);
+}
+
 async function previewStandalone(zipPath) {
   const info = await inspect(zipPath);
   if (info.type === 'mrpack') {
-    const { items } = await resolveMrpackEntries(info.manifest.files);
+    const { items, clientOnly, nonMod } = await resolveMrpackEntries(info.manifest.files);
     return {
       type: 'mrpack',
       pack: {
@@ -531,7 +541,18 @@ async function previewStandalone(zipPath) {
         loader: info.manifest.loader,
         loaderVersion: info.manifest.loaderVersion,
       },
-      items: items.map((e) => ({ ...e, downloadUrl: undefined, hashes: undefined })),
+      skipped: { clientOnly: clientOnly.map((f) => f.path), nonMod: nonMod.map((f) => f.path) },
+      items: items.map((e) => ({
+        ...e,
+        downloadUrl: undefined,
+        hashes: undefined,
+        verdict: e.loaders.length
+          ? modIdentify.verdictFor(
+              { source: 'modrinth', loaders: e.loaders, mcVersions: e.mcVersions, kind: 'mod' },
+              { kind: 'mod', loader: info.manifest.loader, mc: info.manifest.mcVersion }
+            )
+          : { status: 'unknown' },
+      })),
       overrides: { count: info.overridesEntries.length },
       inferred: { loader: info.manifest.loader, mcVersion: info.manifest.mcVersion, kind: 'mod' },
     };
@@ -867,6 +888,7 @@ module.exports = {
   parseMrpackIndex,
   resolveMrpackEntries,
   previewForServer,
+  wrapIndex,
   previewStandalone,
   importForServer,
   applyOverridesTo,

@@ -409,7 +409,7 @@ function init() {
     }
     // Jar zips: preselect only jars that can run on the chosen loader (a jar
     // with no readable loader info stays in - the server may still want it).
-    let selections;
+    let selections = zipState.selections;
     if (zipState.preview.type === 'jars' && loader !== 'paper') {
       selections = zipState.preview.items
         .filter((i) => {
@@ -1002,7 +1002,7 @@ function initZipUpload() {
   const selectedEl = document.getElementById('wz-zip-selected');
   const input = document.createElement('input');
   input.type = 'file';
-  input.accept = '.zip,.mrpack';
+  input.accept = '.zip,.mrpack,.json';
   input.className = 'hidden';
   document.body.appendChild(input);
   let state = null; // { uploadToken, preview, loader, mcVersion, loaderVersion, applyOverrides }
@@ -1088,6 +1088,62 @@ function initZipUpload() {
       ? `${isMrpack ? 'Modrinth modpack (.mrpack)' : 'CurseForge export'}, Minecraft ${p.pack.mcVersion || '?'}, ${p.pack.loader || 'unknown loader'} · ${bits.join(' · ')}`
       : `Custom jar zip · ${bits.join(' · ')}${p.native && p.native.isPreparedServer ? ' · pre-installed server' : ''}`;
     selectedEl.querySelector('[data-role="remove"]').addEventListener('click', clear);
+
+    if (isMrpack) {
+      const plan = document.createElement('details');
+      plan.className = 'mt-3 rounded-md border border-line p-3 text-sm';
+      const summary = document.createElement('summary');
+      summary.className = 'cursor-pointer font-semibold';
+      const list = document.createElement('div');
+      list.className = 'mt-2 grid max-h-72 gap-1 overflow-auto';
+      const chosen = new Set();
+      const skipped = p.skipped?.clientOnly || [];
+      const update = () => {
+        state.selections = [...chosen];
+        summary.textContent = message('Server mod plan · {selected}/{count} selected · {skipped} client-only skipped', {
+          selected: chosen.size,
+          count: p.items.length,
+          skipped: skipped.length,
+        });
+      };
+      for (const item of p.items) {
+        const status = item.verdict?.status;
+        const label = document.createElement('label');
+        label.className = 'flex items-center gap-2 py-1';
+        const box = document.createElement('input');
+        box.type = 'checkbox';
+        box.className = 'msm-check';
+        box.checked = !['wrong-loader', 'wrong-mc', 'wrong-kind'].includes(status);
+        const change = () => {
+          if (box.checked) chosen.add(item.path);
+          else chosen.delete(item.path);
+          update();
+        };
+        if (box.checked) chosen.add(item.path);
+        box.addEventListener('change', change);
+        const note =
+          status === 'ok'
+            ? ''
+            : status === 'unknown'
+              ? translate('Unverified')
+              : status === 'wrong-mc'
+                ? translate('Minecraft version mismatch')
+                : translate('Loader mismatch');
+        label.append(box, document.createTextNode([item.name, item.version, note].filter(Boolean).join(' · ')));
+        list.append(label);
+      }
+      if (skipped.length) {
+        const hint = document.createElement('p');
+        hint.className = 'mt-2 text-xs text-ink-faint';
+        hint.textContent = message('Skipped client-only mods: {mods}', {
+          mods: skipped.map((s) => s.split('/').pop()).join(', '),
+        });
+        list.append(hint);
+      }
+      update();
+      plan.append(summary, list);
+      selectedEl.firstElementChild.append(plan);
+    }
 
     // Jar zips that carry a complete, pre-installed loader (a locally-prepared
     // server pack) can be created without MSM re-supplying loader versions: pin

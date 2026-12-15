@@ -1,4 +1,5 @@
 {
+  "Could not build the player pack.": "生成玩家清单失败。",
   "Skipped client-only mods: {mods}": "已跳过仅客户端可用的模组 {mods}",
   "% core capacity": "% 核心容量",
   "% used": "% 已用",
@@ -608,7 +609,7 @@
   "Download": "下载",
   "Download & Install": "下载安装",
   "Download .zip": "下载 ZIP",
-  "Download Client Modpack (.mrpack)": "下载客户端 整合包 (.mrpack)",
+  "Download Client Modpack (.mrpack)": "下载玩家清单 (.mrpack)",
   "Download archive": "下载归档",
   "Download as a .zip (a consistent snapshot)": "下载为。zip( 一致的快照)",
   "Download checksum mismatch": "下载校验和不匹配",
@@ -2698,5 +2699,16 @@
   "Game port is fixed at 25565 in single-server mode.": "单开模式固定使用 25565 端口。",
   "Single-server mode is active. Stop the running server first.": "单开模式已启用，请先停止运行中的服务器。",
   "The running server list changed. Review it and try again.": "运行中的服务器已变化，请重新选择。",
-  "Single-server mode uses port 25565 and automatic memory limits. Changes to saved memory settings apply in multi-server mode.": "单开模式统一使用 25565 端口并自动分配内存。保存的内存设置在多开模式下生效。"
+  "Single-server mode uses port 25565 and automatic memory limits. Changes to saved memory settings apply in multi-server mode.": "单开模式统一使用 25565 端口并自动分配内存。保存的内存设置在多开模式下生效。",
+  "Server mod plan · {selected}/{count} selected · {skipped} client-only skipped": "开服模组方案 · 已选 {selected}/{count} · 已跳过 {skipped} 个客户端文件",
+  "Unverified": "待核实",
+  "Minecraft version mismatch": "游戏版本不匹配",
+  "Loader mismatch": "加载器不匹配",
+  "Import a manifest or modpack": "导入清单或整合包",
+  "Choose file": "选择文件",
+  "Select a .mrpack, modrinth.index.json, CurseForge export or JAR zip. Review the server mod plan before creating the server.": "支持 .mrpack、modrinth.index.json、CurseForge 导出包和 JAR 压缩包。创建前可以核对开服模组方案。",
+  "Player pack (.mrpack)": "玩家清单 (.mrpack)",
+  "Drop the .mrpack into PCL or HMCL to import the game, loader and matching mods. Check MSM-manual-mods.txt inside the archive for any unmatched files.": "将 .mrpack 拖进 PCL 或 HMCL 导入游戏、加载器和匹配的模组。未匹配的文件会列在包内的 MSM-manual-mods.txt 中。",
+  "Start the server once to resolve the mod loader version.": "请先开服一次以确定加载器版本。",
+  "Modrinth index exceeds 2 MiB.": "Modrinth 清单大小超过 2 MiB。"
 }

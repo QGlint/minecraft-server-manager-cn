@@ -3203,6 +3203,7 @@ router.post(
     if (!req.file) throw Object.assign(new Error('No file uploaded'), { status: 400 });
     let preview;
     try {
+      if (/\.json$/i.test(req.file.originalname)) await contentZip.wrapIndex(req.file.path);
       preview = await contentZip.previewStandalone(req.file.path);
     } catch (err) {
       await fsp.rm(req.file.path, { force: true }).catch(() => {});

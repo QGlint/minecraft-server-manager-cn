@@ -246,7 +246,7 @@ function init() {
     copy(textEl.textContent, 'Invite text copied. Paste it to your friends.');
   });
 
-  document.getElementById('ig-mrpack')?.addEventListener('click', (e) => {
+  document.getElementById('ig-mrpack')?.addEventListener('click', async (e) => {
     const btn = e.currentTarget;
     const host = chosenHost();
     if (!host) {
@@ -254,11 +254,26 @@ function init() {
       return;
     }
     toast('Building the client modpack…', { kind: 'info' });
-    // Navigation download - the browser gives no completion event, so show
-    // busy for the server-side build window and release after a beat.
     const restore = setBusy(btn, 'Building…');
-    setTimeout(restore, 8000);
-    location.href = `/api/servers/${serverId}/integrations/invite/modpack.mrpack?host=${encodeURIComponent(host)}`;
+    try {
+      const response = await fetch(
+        `/api/servers/${serverId}/integrations/invite/modpack.mrpack?host=${encodeURIComponent(host)}`
+      );
+      const filename = /filename="([^"]+\.mrpack)"/i.exec(response.headers.get('content-disposition') || '');
+      if (!response.ok || !filename) {
+        const result = await response.json().catch(() => ({}));
+        throw new Error(result.error?.message || result.error || 'Could not build the player pack.');
+      }
+      const link = document.createElement('a');
+      link.download = filename[1];
+      link.href = URL.createObjectURL(await response.blob());
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+    } catch (err) {
+      toast(err.message || friendlyError(null), { kind: 'error' });
+    } finally {
+      restore();
+    }
   });
 
   // ---- Status page ----

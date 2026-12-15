@@ -1,19 +1,19 @@
 {
   "name": "minecraft-server-manager",
-  "version": "0.15.0",
+  "version": "0.15.1",
   "description": "Minecraft Server Manager - a complete control panel for itzg/docker-minecraft-server",
   "private": true,
   "license": "MIT",
   "author": "anefzaoui",
   "type": "commonjs",
   "main": "src/server.js",
-  "homepage": "https://github.com/anefzaoui/minecraft-server-manager#readme",
+  "homepage": "https://github.com/QGlint/minecraft-server-manager-cn#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/anefzaoui/minecraft-server-manager.git"
+    "url": "git+https://github.com/QGlint/minecraft-server-manager-cn.git"
   },
   "bugs": {
-    "url": "https://github.com/anefzaoui/minecraft-server-manager/issues"
+    "url": "https://github.com/QGlint/minecraft-server-manager-cn/issues"
   },
   "engines": {
     "node": ">=24.0.0"

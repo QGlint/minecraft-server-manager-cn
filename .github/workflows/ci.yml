@@ -270,3 +270,38 @@ jobs:
           --title "v${{ steps.version.outputs.value }}"
           --notes-file release-notes.md
           --target "$GITHUB_SHA"
+
+  release-images:
+    needs: [release]
+    permissions:
+      contents: write
+      packages: read
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Attach the native image and checksum to the matching release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$(node -p "require('./package.json').version")"
+          git fetch --no-tags origin "refs/tags/$tag"
+          test "$(git rev-parse 'FETCH_HEAD^{commit}')" = "$GITHUB_SHA" || exit 0
+          image="ghcr.io/${GITHUB_REPOSITORY,,}:$tag"
+          file="msm-cn-linux-${{ matrix.arch }}.tar.gz"
+          docker pull "$image"
+          docker save "$image" | gzip -1 > "$file"
+          sha256sum "$file" | cut -d' ' -f1 > "$file.sha256"
+          gh release upload "$tag" "$file" "$file.sha256" --clobber

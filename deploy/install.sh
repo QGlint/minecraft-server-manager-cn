@@ -16,7 +16,9 @@
 
 set -euo pipefail
 
-INSTALL_SH_VERSION='1.0.0'
+INSTALL_SH_VERSION='1.1.0'
+CN_TAG='v0.15.1'
+CN_IMAGE='ghcr.io/qglint/minecraft-server-manager-cn'
 
 # ---------------------------------------------------------------------------
 # Defaults. Every one of them can be overridden with a flag; see usage().
@@ -24,9 +26,9 @@ INSTALL_SH_VERSION='1.0.0'
 DIR="${MSM_DIR:-/opt/msm}"
 PORT="${MSM_PORT:-25564}"
 BIND="${MSM_BIND:-0.0.0.0}"
-TAG="${MSM_TAG:-latest}"
-IMAGE="${MSM_IMAGE:-ghcr.io/qglint/minecraft-server-manager-cn}"
-CONTAINER_NAME='minecraft-server-manager'
+TAG="${MSM_TAG:-$CN_TAG}"
+IMAGE="${MSM_IMAGE:-$CN_IMAGE}"
+CONTAINER_NAME="${MSM_CONTAINER_NAME:-minecraft-server-manager}"
 SKIP_DOCKER=0
 NO_START=0
 ASSUME_YES=0
@@ -79,7 +81,7 @@ Options:
   -h, --help          this text
 
 Environment equivalents: MSM_DIR, MSM_PORT, MSM_BIND, MSM_TAG, MSM_IMAGE,
-MSM_HEALTH_TIMEOUT.
+MSM_HEALTH_TIMEOUT. Set MSM_ALLOW_BUILD=0 to disable the source fallback.
 EOF
 }
 
@@ -128,7 +130,10 @@ EOF
 }
 
 render_compose() {
-  local image="$1" tag="$2" bind="$3" port="$4"
+  local image="$1" tag="$2" bind="$3" port="$4" security=''
+  if [ -r /sys/fs/selinux/enforce ] && [ "$(cat /sys/fs/selinux/enforce)" = 1 ]; then
+    security='    security_opt: ["label=disable"]'
+  fi
   cat <<EOF
 # Written by the MSM installer ${INSTALL_SH_VERSION}. Edits survive an upgrade:
 # a later run keeps this file and saves its own version as docker-compose.yml.bak
@@ -137,6 +142,7 @@ services:
   panel:
     image: ${image}:${tag}
     container_name: ${CONTAINER_NAME}
+${security}
     restart: unless-stopped
     ports:
       - '${bind}:${port}:25564'
@@ -350,12 +356,46 @@ print_next_steps() {
 
 # ---------------------------------------------------------------------------
 
+# Only this release's default image may fall back to the corresponding tag.
+# Never substitute an unrelated image or checkout for an administrator's pin.
+release_fallback() (
+  [ "$IMAGE" = "$CN_IMAGE" ] && [ "$TAG" = "$CN_TAG" ] || exit 1
+  if $SUDO docker image inspect "$IMAGE:$TAG" >/dev/null 2>&1; then
+    info 'Using the locally loaded release image.'
+    exit 0
+  fi
+  have_cmd curl || exit 1
+  local scratch filename url
+  scratch="$(mktemp -d)" || exit 1
+  trap 'rm -rf "$scratch"' EXIT
+  cd "$scratch" || exit 1
+  filename="msm-cn-linux-$1.tar.gz"
+  url="https://github.com/QGlint/minecraft-server-manager-cn/releases/download/$CN_TAG"
+  if curl -fsSL --connect-timeout 10 --max-time 45 "$url/$filename.sha256" -o checksum; then
+    step "Fetching the $1 release archive."
+    curl -fsSL --retry 2 "$url/$filename" -o "$filename" || exit 1
+    [[ "$(cat checksum)" =~ ^[a-f0-9]{64}$ ]] || exit 1
+    printf '%s  %s\n' "$(cat checksum)" "$filename" | sha256sum -c - || exit 1
+    $SUDO docker image load -i "$filename" || exit 1
+    $SUDO docker image inspect "$IMAGE:$TAG" >/dev/null || exit 1
+    exit 0
+  fi
+  [ "${MSM_ALLOW_BUILD:-1}" = 1 ] || exit 1
+  warn "No published image available. Building the $CN_TAG archive locally with Docker."
+  curl -fsSL --retry 2 --connect-timeout 15 "https://codeload.github.com/QGlint/minecraft-server-manager-cn/tar.gz/refs/tags/$CN_TAG" -o source.tar.gz || exit 1
+  mkdir src || exit 1
+  tar --no-same-owner -xzf source.tar.gz --strip-components=1 -C src || exit 1
+  $SUDO docker build --build-arg "NODE_IMAGE=${NODE_IMAGE:-node:24-alpine}" \
+    --build-arg "NPM_REGISTRY=${NPM_REGISTRY:-https://registry.npmjs.org}" -t "$IMAGE:$TAG" src || exit 1
+)
+
 do_install() {
   local arch
   require_linux
   arch="$(detect_arch)"
   valid_port "$PORT" || die "--port must be a number between 1 and 65535, got '${PORT}'."
   valid_dir "$DIR" || die "--dir must be an absolute path without spaces or shell characters, got '${DIR}'."
+  [[ "$CONTAINER_NAME" =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]+$ ]] || die "invalid panel container name"
   require_root
 
   step "Installing MSM on $(os_pretty_name) (${arch}) into ${DIR}."
@@ -374,13 +414,13 @@ do_install() {
 
   step "Pulling ${IMAGE}:${TAG}."
   $SUDO docker compose -f "$DIR/docker-compose.yml" --project-directory "$DIR" pull ||
-    die "could not pull the image; check the tag and this host's network access."
+    release_fallback "$arch" || die "could not pull the image; check the tag and this host's network access."
 
   step 'Starting the panel.'
-  $SUDO docker compose -f "$DIR/docker-compose.yml" --project-directory "$DIR" up -d ||
+  $SUDO docker compose -f "$DIR/docker-compose.yml" --project-directory "$DIR" up -d --pull never ||
     die 'docker compose up failed; the output above says why.'
 
-  wait_healthy || true
+  wait_healthy || die "The panel is not ready."
   print_next_steps
 }
 

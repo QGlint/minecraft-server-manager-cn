@@ -79,9 +79,10 @@ function readInstalled(serverId, loader) {
       : loader === 'quilt'
         ? manifest.loaderVersion
         : manifest.forgeVersion;
+  const game = loader === 'fabric' ? manifest.origin?.game : manifest.minecraftVersion;
   return {
     version: typeof version === 'string' && version ? version : null,
-    mcVersion: typeof manifest.minecraftVersion === 'string' ? manifest.minecraftVersion : null,
+    mcVersion: typeof game === 'string' ? game : null,
   };
 }
 

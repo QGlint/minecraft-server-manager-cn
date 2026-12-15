@@ -58,7 +58,14 @@ function retryDelay(value) {
 // Only mapped public resources can reach a mirror. Never forward platform credentials.
 async function request(
   url,
-  { mirrorPath = '', source = policy(), headers = {}, timeout = 10000, guarded = false } = {},
+  {
+    mirrorPath = '',
+    source = policy(),
+    headers = {},
+    timeout = 10000,
+    guarded = false,
+    rangeStart = () => Number(0),
+  } = {},
   consume
 ) {
   const candidates = mirrorPath && source.mirror ? [source.mirror + mirrorPath, url] : [url];
@@ -70,8 +77,13 @@ async function request(
       failure = httpError(503, 'Download source is cooling down: ' + host);
       continue;
     }
+    const offset = rangeStart();
     const opts = {
-      headers: { 'User-Agent': 'MinecraftServerManager/0.15 (self-hosted)', ...(mirror ? {} : headers) },
+      headers: {
+        'User-Agent': 'MinecraftServerManager/0.15 (self-hosted)',
+        ...(mirror ? {} : headers),
+        ...(offset ? { Range: 'bytes=' + offset + '-' } : {}),
+      },
       signal: AbortSignal.timeout(timeout),
     };
     try {

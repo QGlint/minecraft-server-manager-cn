@@ -90,7 +90,7 @@ assert_file "$ROOT/docker-compose.yml" 'wrote docker-compose.yml'
 assert_file "$ROOT/.env" 'wrote .env'
 if [ -d "$ROOT/data" ]; then ok 'created the data directory'; else bad 'created the data directory'; fi
 assert_contains "DATA_DIR_HOST=$ROOT/data" "$(cat "$ROOT/.env")" '.env points at the data directory'
-assert_contains "ghcr.io/qglint/minecraft-server-manager-cn:latest" "$(cat "$ROOT/docker-compose.yml")" 'compose uses the published image'
+assert_contains "ghcr.io/qglint/minecraft-server-manager-cn:v0.15.1" "$(cat "$ROOT/docker-compose.yml")" 'compose uses the published image'
 assert_contains "'0.0.0.0:25564:25564'" "$(cat "$ROOT/docker-compose.yml")" 'publishes the default port'
 assert_contains 'pull' "$(cat "$MOCK_DIR/calls.log")" 'pulled the image'
 assert_contains 'up -d' "$(cat "$MOCK_DIR/calls.log")" 'started the stack'
@@ -186,7 +186,7 @@ assert_contains 'mock log line' "$LAST_OUT" 'shows the container log'
 
 scenario 'a pull failure stops before starting'
 fresh_root
-MOCK_DOCKER_PULL_FAILS=1 run_installer --dir "$ROOT" --health-timeout 5
+MOCK_DOCKER_PULL_FAILS=1 run_installer --dir "$ROOT" --image example/custom --health-timeout 5
 assert_status "$LAST_STATUS" 1 'exits non-zero'
 assert_contains 'could not pull the image' "$LAST_OUT" 'says the pull failed'
 assert_not_contains 'up -d' "$(cat "$MOCK_DIR/calls.log")" 'did not try to start it'

@@ -1,10 +1,10 @@
 'use strict';
 
-const { createHash, randomUUID } = require('node:crypto');
+const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const { pipeline } = require('node:stream/promises');
-const { Readable, Transform } = require('node:stream');
+const { Transform } = require('node:stream');
 const { setTimeout: delay } = require('node:timers/promises');
 const { dataPath, safeJoin } = require('../../storage/pathGuard');
 
@@ -31,8 +31,17 @@ async function valid(file, digest) {
 }
 
 // Callers supply the published digest. Only a complete, verified file becomes visible.
-async function artifact({ url, mirrorPath, digest, limit, source = sources.policy(), onProgress = (_bytes) => {} }) {
-  if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(digest)) throw httpError(502, 'Missing or invalid file digest');
+async function artifact({
+  url,
+  mirrorPath,
+  digest,
+  limit,
+  partial = null,
+  source = sources.policy(),
+  onProgress = (_bytes) => {},
+}) {
+  if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64}|[a-f0-9]{128})$/.test(digest))
+    throw httpError(502, 'Missing or invalid file digest');
   const dir = cacheDir();
   await fsp.mkdir(dir, { recursive: true });
   const file = safeJoin(dir, digest + '.jar');
@@ -44,24 +53,53 @@ async function artifact({ url, mirrorPath, digest, limit, source = sources.polic
       log?.('Cache verified: ' + name);
       return file;
     }
+    const tmp = safeJoin(dir, digest + '.part');
+    const rangeStart = () => (fs.existsSync(tmp) ? fs.statSync(tmp).size : 0);
+    // Import an interrupted helper transfer only as an untrusted prefix.
+    // Publication still requires verification of the entire result.
+    if (partial && !rangeStart()) {
+      const stat = await fsp.lstat(partial).catch(() => null);
+      if (stat?.isFile() && stat.size > 0 && stat.size < limit)
+        await fsp.copyFile(partial, tmp, fs.constants.COPYFILE_EXCL);
+    }
+    if (rangeStart() >= limit) await fsp.rm(tmp, { force: true });
     for (let attempt = 0; ; attempt++) {
       try {
         return await sources.request(
           url,
-          { source, mirrorPath, guarded: true, timeout: limit > 32000000 ? 120000 : 25000 },
+          {
+            source,
+            mirrorPath,
+            guarded: true,
+            rangeStart,
+            timeout: Math.max(120000, Math.min(1800000, Math.ceil(limit / 8192) * 1000)),
+          },
           async (res, mirror) => {
-            const total = Number(res.headers.get('content-length'));
-            const origin = new URL(mirror ? source.mirror : url).host;
-            log?.('Downloading ' + name + ' (' + origin + ')');
-            let last = Date.now();
-            const tmp = safeJoin(dir, randomUUID() + '.part');
             let received = 0;
-            const hash = createHash(digest.length === 40 ? 'sha1' : 'sha256');
+            let total = Number(res.headers.get('content-length')) || 0;
+            if (res.status === 206) {
+              const match = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(res.headers.get('content-range') || '');
+              if (!match || Number(match[1]) !== rangeStart() || Number(match[2]) + 1 !== Number(match[3])) {
+                await res.body.cancel();
+                await fsp.rm(tmp, { force: true });
+                throw Object.assign(new Error('Invalid byte range'), { code: 'INVALID_RANGE' });
+              }
+              received = Number(match[1]);
+              total = Number(match[3]);
+            }
+            if (total > limit) {
+              await res.body.cancel();
+              throw httpError(413, 'Download exceeds size limit');
+            }
+            const origin = new URL(mirror ? source.mirror : url).host;
+            log?.(
+              'Downloading ' + name + ' (' + origin + ')' + (received ? ' resuming at ' + received + ' bytes' : '')
+            );
+            let last = Date.now();
             const meter = new Transform({
               transform(chunk, encoding, done) {
                 received += chunk.length;
                 if (received > limit) return done(httpError(413, 'Download exceeds size limit'));
-                hash.update(chunk);
                 onProgress(received);
                 if (log && Date.now() - last > 5000) {
                   last = Date.now();
@@ -76,24 +114,32 @@ async function artifact({ url, mirrorPath, digest, limit, source = sources.polic
                 done(null, chunk);
               },
             });
-            try {
-              await pipeline(
-                Readable.fromWeb(res.body),
-                meter,
-                fs.createWriteStream(tmp, { flags: 'wx', mode: 0o644 })
-              );
-              if (hash.digest('hex') !== digest)
-                throw Object.assign(httpError(502, 'Download checksum mismatch'), { code: 'CHECKSUM_MISMATCH' });
-              await fsp.rename(tmp, file);
-              log?.('Verified ' + name);
-              return file;
-            } finally {
+            await pipeline(res.body, meter, fs.createWriteStream(tmp, { flags: received ? 'a' : 'w', mode: 0o644 }));
+            if (total && received !== total)
+              throw Object.assign(new Error('Incomplete download'), { code: 'ERR_STREAM_PREMATURE_CLOSE' });
+            if (!(await valid(tmp, digest))) {
               await fsp.rm(tmp, { force: true });
+              throw Object.assign(new Error('Download checksum mismatch'), { code: 'CHECKSUM_MISMATCH' });
             }
+            await fsp.rename(tmp, file);
+            log?.('Verified ' + name);
+            return file;
           }
         );
       } catch (err) {
-        if (attempt || !['ECONNRESET', 'ETIMEDOUT', 'EAI_AGAIN', 'ERR_STREAM_PREMATURE_CLOSE'].includes(err.code))
+        if (err.code === 'HTTP 416') await fsp.rm(tmp, { force: true });
+        if (
+          attempt ||
+          ![
+            'HTTP 416',
+            'INVALID_RANGE',
+            'CHECKSUM_MISMATCH',
+            'ECONNRESET',
+            'ETIMEDOUT',
+            'EAI_AGAIN',
+            'ERR_STREAM_PREMATURE_CLOSE',
+          ].includes(err.code)
+        )
           throw err;
         await delay(1000 + Math.random() * 1000);
       }
@@ -116,7 +162,7 @@ async function summary() {
     throw err;
   }
   for (const entry of entries) {
-    if (!entry.isFile() || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})\.jar$/.test(entry.name)) continue;
+    if (!entry.isFile() || !/^(?:[a-f0-9]{40}|[a-f0-9]{64}|[a-f0-9]{128})\.jar$/.test(entry.name)) continue;
     const stat = await fsp.stat(safeJoin(dir, entry.name)).catch(() => null);
     if (stat) {
       stats.files++;

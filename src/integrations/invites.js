@@ -4,7 +4,7 @@
 // Invites & client modpack generation (MP7).
 // - inviteInfo: everything a friend needs to join (address candidates, version,
 //   flavor, whitelist state) plus a ready-to-paste text block.
-// - generateMrpack: Modrinth-format client pack built from the server's overlay
+// - generateMrpack: Modrinth-format client pack built from the server's active
 //   mods, with a hand-written servers.dat in overrides/ so launchers (Prism,
 //   Modrinth App) pre-add the server to the multiplayer list.
 // - No UPnP: we detect the public IP (ipify, cached 1h) and give manual
@@ -96,7 +96,7 @@ async function inviteInfo(serverId) {
   if (whitelistEnforced) lines.push('Whitelist is on. Send me your Minecraft username so I can add you.');
   if (activeMods.length && !isPluginFlavor(server.type)) {
     lines.push(
-      `Mods: ${activeMods.length}. Grab the client modpack (.mrpack) I sent and import it into your launcher (Prism or Modrinth App).`
+      `Mods: ${activeMods.length}. Grab the client modpack (.mrpack) I sent and import it into your launcher (PCL, HMCL, Prism or Modrinth App).`
     );
     if (manual.length)
       lines.push(`Also install these manually (not on Modrinth): ${manual.map((m) => m.name).join(', ')}.`);
@@ -155,13 +155,80 @@ async function resolvedMcVersion(server) {
   }
 }
 
-// itzg env var → Modrinth loader dependency id
-const LOADER_ENVS = {
-  FABRIC_LOADER_VERSION: 'fabric-loader',
-  QUILT_LOADER_VERSION: 'quilt-loader',
-  FORGE_VERSION: 'forge',
-  NEOFORGE_VERSION: 'neoforge',
-};
+// A launcher pack describes the server's current files, including pack-managed
+// JARs. Resolve exact content hashes, never publish a local jar or private URL.
+async function clientManifest(server) {
+  const { safeJoin } = require('../storage/pathGuard');
+  const crypto = require('node:crypto');
+  const root = dataPath('servers', server.id);
+  const dir = safeJoin(root, 'mods');
+  const hashes = new Map();
+  const manual = [];
+  const entries = await fs.promises.readdir(dir, { withFileTypes: true }).catch((err) => {
+    if (err.code === 'ENOENT') return [];
+    throw err;
+  });
+  for (const item of entries) {
+    if (!item.isFile() || !/\.jar$/i.test(item.name) || item.name.startsWith('.')) continue;
+    const hash = crypto.createHash('sha1');
+    for await (const part of fs.createReadStream(safeJoin(dir, item.name), {
+      flags: fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW,
+    }))
+      hash.update(part);
+    hashes.set(hash.digest('hex'), item.name);
+  }
+  const files = [];
+  if (hashes.size) {
+    const versions = await modrinth.getVersionsByHashes([...hashes.keys()]);
+    const projects = await modrinth.getProjectsBulk(Object.values(versions).map((v) => v.project_id));
+    const used = new Set();
+    for (const [sha1, name] of hashes) {
+      const version = versions[sha1];
+      const project = projects[version?.project_id];
+      if (project?.client_side === 'unsupported') continue;
+      const file = version?.files?.find((f) => f.hashes?.sha1 === sha1);
+      const url = file && URL.parse(file.url);
+      if (
+        !project ||
+        !file ||
+        !/^[a-f0-9]{128}$/.test(file.hashes.sha512) ||
+        url?.origin !== 'https://cdn.modrinth.com' ||
+        url.username ||
+        url.password ||
+        url.search ||
+        url.hash ||
+        !url.pathname.startsWith('/data/' + project.id + '/versions/' + version.id + '/') ||
+        !/^[^/\\:\0\r\n]+\.jar$/i.test(file.filename) ||
+        used.has(file.filename.toLowerCase())
+      ) {
+        manual.push(name);
+        continue;
+      }
+      used.add(file.filename.toLowerCase());
+      files.push({
+        path: 'mods/' + file.filename,
+        hashes: { sha1, sha512: file.hashes.sha512 },
+        env: {
+          client: project.client_side === 'optional' ? 'optional' : 'required',
+          server: project.server_side === 'unsupported' ? 'unsupported' : 'required',
+        },
+        downloads: [url.href],
+        fileSize: file.size,
+      });
+    }
+  }
+  const pin = require('../services/loaderPin');
+  const info = pin.loaderVersionInfo(server);
+  const installed = info && pin.readInstalled(server.id, info.loader);
+  const dependencies = { minecraft: installed?.mcVersion || (await resolvedMcVersion(server)) };
+  if (info) {
+    const v = info.installed || info.pinned;
+    if (!/^\d[\w.+-]*$/.test(v || '')) throw httpError(409, 'Start the server once to resolve the mod loader version.');
+    const key = info.loader === 'fabric' || info.loader === 'quilt' ? info.loader + '-loader' : info.loader;
+    dependencies[key] = v;
+  }
+  return { files, dependencies, manual };
+}
 
 /**
  * Build a client .mrpack into data/tmp and return { absPath, filename,
@@ -170,32 +237,7 @@ const LOADER_ENVS = {
  */
 async function generateMrpack(serverId, { host } = {}) {
   const server = mustGet(serverId);
-  const { modrinth: embeddable, manual } = splitOverlay(serverId);
-
-  const files = [];
-  for (const row of embeddable) {
-    let version;
-    try {
-      version = await modrinth.getVersion(row.file_id);
-    } catch {
-      manual.push(row); // metadata gone from Modrinth - fall back to manual
-      continue;
-    }
-    const file = modrinth.primaryFile(version);
-    files.push({
-      path: `mods/${file.filename}`,
-      hashes: { sha1: file.hashes.sha1, sha512: file.hashes.sha512 },
-      env: { client: 'required', server: 'required' },
-      downloads: [file.url],
-      fileSize: file.size,
-    });
-  }
-
-  const dependencies = { minecraft: await resolvedMcVersion(server) };
-  for (const [envVar, depId] of Object.entries(LOADER_ENVS)) {
-    const v = server.env[envVar];
-    if (v && v.toUpperCase() !== 'LATEST') dependencies[depId] = v;
-  }
+  const { files, dependencies, manual } = await clientManifest(server);
 
   const index = {
     formatVersion: 1,
@@ -223,10 +265,11 @@ async function generateMrpack(serverId, { host } = {}) {
     archive.pipe(out);
     archive.append(JSON.stringify(index, null, 2), { name: 'modrinth.index.json' });
     archive.append(serversDat, { name: 'overrides/servers.dat' });
+    if (manual.length) archive.append(manual.join('\n') + '\n', { name: 'MSM-manual-mods.txt' });
     archive.finalize();
   });
 
-  return { absPath, filename, fileCount: files.length, manual: manual.map((m) => m.name) };
+  return { absPath, filename, fileCount: files.length, manual };
 }
 
 function slugify(name) {
@@ -277,4 +320,4 @@ function buildServersDat({ name, ip }) {
   ]);
 }
 
-module.exports = { inviteInfo, generateMrpack, detectPublicIp, portForwardGuidance, buildServersDat };
+module.exports = { clientManifest, inviteInfo, generateMrpack, detectPublicIp, portForwardGuidance, buildServersDat };

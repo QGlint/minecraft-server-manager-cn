@@ -28,6 +28,10 @@ const repositories = [
 // the official Maven host is unreachable. Other builds fetch their own checksum.
 const known = new Map([
   [
+    'https://maven.neoforged.net/releases/net/neoforged/neoforge/26.1.2.116/neoforge-26.1.2.116-installer.jar',
+    'dde01cf8d0fb1d9b936088e3f71f48ee2c37434d5b60046628ecbd0b01164dcb',
+  ],
+  [
     'https://maven.neoforged.net/releases/net/neoforged/neoforge/26.3.0.119/neoforge-26.3.0.119-installer.jar',
     '59c2e0cc29382afba2935f8314e42d5f4ce8b22b361a7ed27a15cedcd21a7309',
   ],
@@ -57,7 +61,7 @@ async function checksum(url) {
   const key = 'installer-digest:' + url;
   const hit = db.get('SELECT value_json FROM api_cache WHERE key=?', key);
   if (hit) return JSON.parse(hit.value_json);
-  const digest = await sources.request(url + '.sha1', { guarded: true, timeout: 7000 }, async (res) => {
+  const digest = await sources.request(url + '.sha1', { guarded: true, timeout: 15000 }, async (res) => {
     const hash = (await sources.readText(res, 512)).trim().split(/\s/)[0].toLowerCase();
     if (!/^[a-f0-9]{40}$/.test(hash)) throw new Error('Invalid installer digest');
     return hash;

@@ -71,10 +71,29 @@ async function downloadToLibrary(url, meta, { onProgress = () => {}, actor = 'sy
   const tmpFile = dataPath('tmp', `dl-${nanoid(6)}`);
   // SSRF-guarded: rejects private/loopback/link-local targets and re-checks every
   // redirect hop, so a user-supplied "direct" URL can't reach internal services.
-  const res = await safeFetch(url, {
-    headers: { 'User-Agent': 'MinecraftServerManager/0.1' },
-    signal: AbortSignal.timeout(10 * 60 * 1000),
-  });
+  const route =
+    expected && ['modrinth', 'curseforge'].includes(meta.platform) && require('./downloads/platform').mapped(url);
+  let res;
+  if (route && [40, 64, 128].includes(expected.hex.length)) {
+    const cached = await downloadCache.artifact({
+      ...route,
+      digest: expected.hex,
+      limit: MAX_DOWNLOAD_BYTES,
+      onProgress: (receivedBytes) => onProgress({ receivedBytes, totalBytes: 0 }),
+    });
+    const stat = await fsp.stat(cached);
+    res = {
+      ok: true,
+      headers: new Map([['content-length', String(stat.size)]]),
+      get body() {
+        return fs.createReadStream(cached);
+      },
+    };
+  } else
+    res = await safeFetch(url, {
+      headers: { 'User-Agent': 'MinecraftServerManager/0.1' },
+      signal: AbortSignal.timeout(10 * 60 * 1000),
+    });
   if (!res.ok) throw httpError(502, `Download failed: HTTP ${res.status} from ${new URL(url).host}`);
   const totalBytes = Number(res.headers.get('content-length')) || 0;
 

@@ -7,6 +7,12 @@ its own dated entry.
 
 ## [Unreleased]
 
+## [0.15.1] - 2026-12-15
+
+- Added regional download caching, verified resumable downloads and Modrinth pack handling for Forge, NeoForge and Fabric.
+- Added client manifest export, server mod selection, LittleSkin authentication, Simplified Chinese, resource controls and single-server mode.
+- Updated the CN installer to use the versioned image with an archive and build fallback.
+
 ## [0.15.0] - 2026-11-22
 
 Change a server after it was created: its game port, its mod loader build and its modpack version.
