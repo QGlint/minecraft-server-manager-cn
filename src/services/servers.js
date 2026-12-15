@@ -11,7 +11,7 @@ const path = require('node:path');
 const { nanoid } = require('nanoid');
 const db = require('../db');
 const config = require('../config');
-const { dataPath } = require('../storage/pathGuard');
+const { dataPath, safeJoin } = require('../storage/pathGuard');
 const { recordEvent } = require('../events');
 const secrets = require('./secrets');
 const { pickJavaTag } = require('./javaMatrix');
@@ -22,7 +22,9 @@ const { fetchLogs } = require('../docker/logs');
 const dockerSpec = require('./dockerSpec');
 const settings = require('./settings');
 const gameAuth = require('./gameAuth');
-const install = require('./downloads/install');
+const boot = require('./downloads/boot');
+const single = require('./singleServer');
+const { guardOp } = require('./opLock');
 const { withSaveLock } = require('./serverLocks');
 const logger = require('../logger')(path.basename(__filename));
 const { serializeError } = require('../utils/logSanitize');
@@ -205,11 +207,12 @@ function previewCreateSpec(input) {
   const javaTag = input.javaTag || pickJavaTag(input.mcVersion || 'LATEST', input.type || 'VANILLA');
   const image = images.imageRef(javaTag);
   const defaults = settings.getDefaults();
+  const singleLimits = single.enabled() ? single.limits() : null;
   const env = gameAuth.apply({ ...settings.get('instanceEnvDefaults', {}), ...input.env });
   env.EULA = 'TRUE';
   env.TYPE = input.type || 'VANILLA';
   if (input.mcVersion && input.mcVersion !== 'LATEST') env.VERSION = input.mcVersion;
-  env.MEMORY = `${input.heapMb ?? defaults.heapMb}M`;
+  env.MEMORY = `${singleLimits?.heapMb ?? input.heapMb ?? defaults.heapMb}M`;
   env.ENABLE_RCON = 'true';
   env.RCON_PASSWORD = '(generated at creation)';
   return {
@@ -217,12 +220,12 @@ function previewCreateSpec(input) {
     network: input.networkName || null,
     image,
     resources: {
-      memoryMb: input.containerMemoryMb ?? defaults.containerMemoryMb,
+      memoryMb: singleLimits?.memoryMb ?? input.containerMemoryMb ?? defaults.containerMemoryMb,
       swapMb: input.containerSwapMb ?? 0,
       cpus: input.cpus ?? defaults.cpus,
     },
     ports: {
-      game: input.portGame || '(auto-assigned)',
+      game: single.gamePort(input.portGame || '(auto-assigned)'),
       rcon: input.portRcon || (input.portGame ? input.portGame + config.ports.rconOffset : '(auto-assigned)'),
       bedrock: input.withBedrock ? input.portBedrock || '(auto-assigned)' : null,
       extra: input.extraPorts || [],
@@ -237,7 +240,7 @@ function previewCreateSpec(input) {
 
 /** Same shape as previewCreateSpec, but from a real, already-created server. */
 function previewServerSpec(id) {
-  const server = mustGet(id);
+  const server = single.runtime(mustGet(id));
   const env = assembleEnv(server);
   env.RCON_PASSWORD = '(hidden)';
   if (env.CF_API_KEY) env.CF_API_KEY = '(hidden)';
@@ -276,8 +279,9 @@ function withPortLock(run) {
   return result;
 }
 
+const createLocked = guardOp('create', single.protect(createServerImpl));
 function createServer(input, opts = {}) {
-  return createServerImpl(input, opts);
+  return createLocked('srv_' + nanoid(8), input, opts);
 }
 
 /**
@@ -286,7 +290,11 @@ function createServer(input, opts = {}) {
  * On any failure before the container exists, the half-created row + data dirs
  * are rolled back so no ghost server holds ports.
  */
-async function createServerImpl(input, { actor = 'system', start = false, onProgress = () => {}, javaTagHint } = {}) {
+async function createServerImpl(
+  id,
+  input,
+  { actor = 'system', start = false, allowSwitch = false, onProgress = () => {}, javaTagHint } = {}
+) {
   // Fail fast instead of shipping a crash-looping container: anything
   // CurseForge needs the API key present in the panel's store.
   const inputEnv = { ...settings.get('instanceEnvDefaults', {}), ...input.env };
@@ -308,13 +316,11 @@ async function createServerImpl(input, { actor = 'system', start = false, onProg
   require('./packPins').assertPinnedPackEnv(input.type, inputEnv);
   assertInitHeapFits(inputEnv, input.heapMb ?? settings.getDefaults().heapMb);
 
-  const id = `srv_${nanoid(8)}`;
-
   // Ports: honor explicit choices (validated), else auto-suggest. The row
   // written at the end of this locked section is what reserves them.
   let ports;
   await withPortLock(async () => {
-    if (input.portGame) {
+    if (input.portGame && !(single.enabled() && input.portGame === 25565)) {
       // The RCON port is derived when not given explicitly - validate the
       // DERIVED value too, or an explicit game port skips collision checks.
       const rcon = input.portRcon || input.portGame + config.ports.rconOffset;
@@ -375,9 +381,9 @@ async function createServerImpl(input, { actor = 'system', start = false, onProg
     );
   });
 
-  const server = getServer(id);
-
+  let server;
   try {
+    server = single.runtime(getServer(id));
     fs.mkdirSync(dataPath('servers', id), { recursive: true });
     fs.mkdirSync(dataPath('logs', id, 'events'), { recursive: true });
 
@@ -388,8 +394,6 @@ async function createServerImpl(input, { actor = 'system', start = false, onProg
     });
 
     const env = assembleEnv(server);
-    const authBinds = await gameAuth.prepare(server.env);
-    const installerBinds = await install.prepare(server, env, onProgress);
     onProgress('Creating container…');
     const containerId = await containers.createContainer({
       serverId: id,
@@ -401,7 +405,8 @@ async function createServerImpl(input, { actor = 'system', start = false, onProg
       resources: { memoryMb: server.container_memory_mb, swapMb: server.container_swap_mb, cpus: server.cpus },
       containerName: server.containerName,
       networkName: server.networkName,
-      extraBinds: [...(server.extraBinds || []), ...authBinds, ...installerBinds],
+      extraBinds: server.extraBinds,
+      boot: boot.plan(server, env),
     });
     db.run('UPDATE servers SET container_id = ? WHERE id = ?', containerId, id);
   } catch (err) {
@@ -466,7 +471,7 @@ async function createServerImpl(input, { actor = 'system', start = false, onProg
 
   if (start) {
     onProgress('Starting server…');
-    await startServer(id, { actor });
+    await startServerImpl(id, { actor, allowSwitch });
   }
   return getServer(id);
 }
@@ -477,8 +482,6 @@ async function createServerImpl(input, { actor = 'system', start = false, onProg
 // world install/rename/activate/reset - see opLock.js) is rejected with 409
 // instead of racing into container-name collisions and half-recreated/
 // half-restored states.
-
-const { guardOp } = require('./opLock');
 
 /**
  * Ensure a server's data dir is owned by the panel user so we can manage its
@@ -505,7 +508,7 @@ async function ensureOwnership(id) {
  * @param {{ actor?: string, rebuilt?: boolean }} [opts] rebuilt: the caller just
  *   built this container (recreate of a running server), so don't build again.
  */
-async function startServerImpl(id, { actor = 'system', rebuilt = false } = {}) {
+async function startServerImpl(id, { actor = 'system', rebuilt = false, allowSwitch = false } = {}) {
   const server = mustGet(id);
   await ensureOwnership(id);
   const info = await containers.inspectStatus(id);
@@ -525,6 +528,7 @@ async function startServerImpl(id, { actor = 'system', rebuilt = false } = {}) {
     const { started } = await recreateServerImpl(id, { actor, quiet: true });
     if (started) return;
   }
+  await single.takePort(id, actor, allowSwitch);
   await containers.startContainer(id);
   markStarted(id, actor);
 }
@@ -535,7 +539,7 @@ function markStarted(id, actor) {
   logger.info('Started a server.', { serverId: id, actor });
 }
 
-async function stopServerImpl(id, { actor = 'system' } = {}) {
+async function stopServerImpl(id, { actor = 'system', flush = false } = {}) {
   mustGet(id);
   recordEvent({ serverId: id, actor, type: 'stop-requested', summary: 'Graceful stop requested.' });
   // A graceful stop triggers the game's own shutdown-time world save (rcon
@@ -544,8 +548,16 @@ async function stopServerImpl(id, { actor = 'system' } = {}) {
   // for the backup's save-off/copy/save-on section to finish instead of
   // racing its own save against the archiver's mid-read of the same files.
   try {
-    await withSaveLock(id, () => containers.stopContainer(id));
+    await withSaveLock(id, async () => {
+      if (flush) {
+        const result = await containers.execCaptureChecked(id, ['rcon-cli', 'save-all', 'flush'], { timeoutMs: 60000 });
+        if (result.exitCode !== 0 || /saving failed|failed to save|unknown command/i.test(result.stdout))
+          throw httpError(502, 'World save failed. The server was left running.');
+      }
+      await containers.stopContainer(id);
+    });
   } catch {
+    if (flush) throw httpError(502, 'Could not save and stop the server. Check the console before switching.');
     // stopContainer only throws when the container is verifiably STILL running -
     // never claim a graceful stop that didn't happen.
     recordEvent({
@@ -568,16 +580,16 @@ async function stopServerImpl(id, { actor = 'system' } = {}) {
   logger.info('Stopped a server.', { serverId: id, actor });
 }
 
-async function restartServerImpl(id, { actor = 'system' } = {}) {
+async function restartServerImpl(id, { actor = 'system', allowSwitch = false } = {}) {
   recordEvent({ serverId: id, actor, type: 'restart-requested', summary: 'Restart requested.' });
   await stopServerImpl(id, { actor });
-  await startServerImpl(id, { actor });
+  await startServerImpl(id, { actor, allowSwitch });
   recordEvent({ serverId: id, actor, type: 'restarted', summary: 'Server restarted.' });
 }
 
-const startServer = guardOp('start', startServerImpl);
+const startServer = guardOp('start', single.protect(startServerImpl));
 const stopServer = guardOp('stop', stopServerImpl);
-const restartServer = guardOp('restart', restartServerImpl);
+const restartServer = guardOp('restart', single.protect(restartServerImpl));
 
 async function killServerImpl(id, { actor = 'system' } = {}) {
   mustGet(id);
@@ -592,7 +604,6 @@ const killServer = guardOp('kill', killServerImpl);
 /** Recreate: remove + create with current env/resources. Applies pending changes. */
 async function recreateServerImpl(id, { actor = 'system', quiet = false } = {}) {
   const server = mustGet(id);
-  const authBinds = await gameAuth.prepare(server.env);
   await ensureOwnership(id);
   const info = await containers.inspectStatus(id);
   const wasRunning = info.exists && ['running', 'starting', 'unhealthy'].includes(info.status);
@@ -607,7 +618,7 @@ async function recreateServerImpl(id, { actor = 'system', quiet = false } = {}) 
     });
   }
   await containers.removeContainer(id);
-  await buildContainer(server, { game: server.port_game, rcon: server.port_rcon }, authBinds);
+  await buildContainer(server, { game: server.port_game, rcon: server.port_rcon });
   clearPendingRecreate(server);
   if (!quiet)
     recordEvent({
@@ -626,27 +637,24 @@ async function recreateServerImpl(id, { actor = 'system', quiet = false } = {}) 
  * @param {object} server a server row (getServer)
  * @param {{ game: number, rcon: number }} ports host game + RCON ports
  */
-async function buildContainer(server, ports, authBinds = null) {
+async function buildContainer(server, ports) {
+  server = single.runtime(server);
   const id = server.id;
   const image = resolveImage(server);
   await images.ensureImage(image);
   const env = assembleEnv(server);
-  const installerBinds = await install.prepare(server, env);
   const containerSpec = {
     serverId: id,
     image,
     env,
     dataDir: dataPath('servers', id),
-    ports: { game: ports.game, rcon: ports.rcon, bedrock: server.port_bedrock },
+    ports: { game: single.gamePort(ports.game), rcon: ports.rcon, bedrock: server.port_bedrock },
     extraPorts: mergeExtraPorts(server),
     resources: { memoryMb: server.container_memory_mb, swapMb: server.container_swap_mb, cpus: server.cpus },
     containerName: server.containerName,
     networkName: server.networkName,
-    extraBinds: [
-      ...(server.extraBinds || []),
-      ...(authBinds || (await gameAuth.prepare(server.env))),
-      ...installerBinds,
-    ],
+    extraBinds: server.extraBinds,
+    boot: boot.plan(server, env),
   };
   let containerId;
   try {
@@ -702,7 +710,7 @@ function clearPendingRecreate(server) {
   );
 }
 
-const recreateServer = guardOp('recreate', recreateServerImpl);
+const recreateServer = guardOp('recreate', single.protect(recreateServerImpl));
 
 /**
  * Java refuses to launch when its starting heap (INIT_MEMORY) is larger than
@@ -872,6 +880,7 @@ function updateServer(id, changes, { actor = 'system' } = {}) {
  * @returns {Promise<{ server: object, changed: boolean, restarted: boolean }>}
  */
 async function changeGamePortImpl(id, port, { actor = 'system', isAdmin = false, restart = false } = {}) {
+  if (single.enabled()) throw httpError(409, 'Game port is fixed at 25565 in single-server mode.');
   const before = mustGet(id);
   if (before.port_game === port) return { server: before, changed: false, restarted: false };
   // Other settings waiting for a rebuild would ride along with this one - and
@@ -1008,7 +1017,7 @@ async function putBackOnOldPort(before, { running, port, actor, err, step }) {
   });
 }
 
-const changeGamePortGuarded = guardOp('port change', changeGamePortImpl);
+const changeGamePortGuarded = guardOp('port change', single.protect(changeGamePortImpl));
 
 /** changeGamePortImpl under the server's op lock, with a friendly 409. */
 async function changeGamePort(id, port, opts = {}) {
@@ -1146,6 +1155,35 @@ const deleteServer = guardOp('delete', deleteServerImpl);
 // the ceiling only exists for the "no progress being shown at all" case.
 const STARTUP_STALL_MS = 10 * 60_000;
 
+// A slow pack can spend longer than the watchdog window on a single file.
+// Count completed transfers and bytes written, never repeated retry notices.
+async function recentDownload(id, tail) {
+  const now = Date.now();
+  const recent = (time) => time <= now && time > now - STARTUP_STALL_MS;
+  for (const line of tail.split('\n')) {
+    if (
+      /mc-image-helper.*Downloaded |\[MSM\] (?:Verified |.*\d MiB)/.test(line) &&
+      recent(Date.parse(line.split(' ', 1)[0]))
+    )
+      return true;
+  }
+  try {
+    const root = dataPath('servers', id);
+    const dir = safeJoin(root, 'mods');
+    const files = await fsp.readdir(dir, { withFileTypes: true });
+    let checked = 0;
+    for (const entry of files) {
+      if (!entry.isFile() || !entry.name.endsWith('.download')) continue;
+      if (++checked > 64) break;
+      const stat = await fsp.lstat(safeJoin(dir, entry.name)).catch(() => null);
+      if (stat?.isFile() && stat.size && recent(stat.mtimeMs)) return true;
+    }
+  } catch {
+    // No mods directory or an inaccessible path is not evidence of progress.
+  }
+  return false;
+}
+
 let refreshing = false;
 // Hard ceiling on one refresh pass. dockerode has no request timeout (a global
 // one would kill the console follow stream), so a hung - not failed - Docker API
@@ -1201,6 +1239,10 @@ async function refreshStatusesInner({ boot }) {
     try {
       const info = await containers.inspectStatus(server.id);
       let status = info.exists ? info.status : 'stopped';
+      if (boot && info.downloadBoot && status === 'starting') {
+        const { Config } = await containers.getContainer(server.id).inspect();
+        require('./downloads/boot').launch(server.id, Config);
+      }
       // Docker reports a container healthy only once `mc-health` passes, but it
       // sits in `starting` for the whole (long) StartPeriod before then and a
       // missing/lagging probe would leave it there. When the panel still thinks
@@ -1219,11 +1261,12 @@ async function refreshStatusesInner({ boot }) {
           // 'running' and suppress stall detection.
           const tail = await fetchLogs(server.id, {
             tail: 120,
+            timestamps: elapsedMs > STARTUP_STALL_MS,
             since: Number.isFinite(startedMs) ? Math.floor(startedMs / 1000) - 5 : undefined,
           }).catch(() => '');
           if (/Done \(/.test(tail)) {
             status = 'running';
-          } else if (elapsedMs > STARTUP_STALL_MS) {
+          } else if (elapsedMs > STARTUP_STALL_MS && !(await recentDownload(server.id, tail))) {
             status = 'stalled';
             if (server.status !== 'stalled') {
               // Run the same fatal-error matcher the crash path uses - a hung

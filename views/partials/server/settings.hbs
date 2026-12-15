@@ -131,6 +131,9 @@
         along with the tab-wide Save. It applies at once: a running server is
         restarted on the new port, a stopped one gets a new container on it. }}
     {{#if perms.settings}}
+    {{#if singleMode}}
+    <div id="port" class="notice notice-warn">Single-server mode uses port 25565 and automatic memory limits. Changes to saved memory settings apply in multi-server mode.</div>
+    {{else}}
     <div class="card scroll-mt-20 p-4" id="port" data-port-card data-port-current="{{server.ports.game}}"{{#if (or (eq server.status 'running') (eq server.status 'starting') (eq server.status 'unhealthy') (eq server.status 'stalled'))}} data-port-running{{/if}}>
       <h3 class="mb-4 font-semibold">Game Port</h3>
       <div class="space-y-3">
@@ -151,6 +154,7 @@
         </div>
       </div>
     </div>
+    {{/if}}
     {{/if}}
 
     {{#if server.packUnpinned}}

@@ -6,6 +6,7 @@ const guard = require('../../utils/urlGuard');
 const httpError = require('../../utils/httpError');
 const logger = require('../../logger')('downloads');
 
+const tracking = new (require('node:async_hooks').AsyncLocalStorage)();
 const BMCL = 'https://bmclapi2.bangbang93.com';
 const pending = new Map();
 const cooldown = new Map();
@@ -90,6 +91,7 @@ async function request(
       if (mirror) {
         const reason = failure.code || (failure instanceof SyntaxError ? 'INVALID_METADATA' : failure.name);
         lastFallback = { host, reason, at: Date.now() };
+        tracking.getStore()?.log('Mirror ' + host + ' failed (' + reason + '), retrying ' + new URL(url).host);
         logger.warn('Mirror request failed, trying upstream.', {
           host,
           reason,
@@ -112,4 +114,4 @@ async function readText(res, limit = 4 * 1024 * 1024) {
   return Buffer.concat(chunks).toString('utf8');
 }
 
-module.exports = { diagnostics, policy, validateSource, singleFlight, request, readText, retryDelay };
+module.exports = { tracking, diagnostics, policy, validateSource, singleFlight, request, readText, retryDelay };

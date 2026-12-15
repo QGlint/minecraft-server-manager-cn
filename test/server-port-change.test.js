@@ -434,6 +434,8 @@ test('a slow server create never blocks a port change', async (t) => {
   const creating = servers.createServer({ name: 'Slow', type: 'VANILLA', mcVersion: '1.21.1' }, { actor: 'test' });
   while (!finishPull) await new Promise((r) => setImmediate(r)); // the create is now pulling its image
   const pullForCreate = finishPull;
+  const slow = db.get("SELECT id FROM servers WHERE display_name='Slow'").id;
+  await assert.rejects(servers.startServer(slow), { code: 'BUSY' });
   t.mock.method(images, 'ensureImage', async () => {});
   const r = await putPort('srv_a', P(50));
   assert.equal(r.status, 200, r.text);
@@ -703,4 +705,85 @@ test('starting a server that is already running does nothing', async (t) => {
   seed('srv_a', P(0));
   await servers.startServer('srv_a', { actor: 'test' });
   assert.deepEqual([docker.built.length, docker.calls.start], [0, 0]);
+});
+
+test('switching modes saves every world, keeps the selected server, and restores stored ports and limits', async (t) => {
+  const single = require('../src/services/singleServer');
+  const settings = require('../src/services/settings');
+  t.after(() => settings.remove('singleServerMode'));
+  const active = new Set(['srv_a', 'srv_b']);
+  const actions = [],
+    built = [];
+  seed('srv_a', P(0));
+  seed('srv_b', P(1));
+  t.mock.method(containers, 'inspectStatus', async (id) => ({
+    exists: true,
+    status: active.has(id) ? 'running' : 'stopped',
+  }));
+  t.mock.method(containers, 'stopContainer', async (id) => {
+    actions.push('stop ' + id);
+    active.delete(id);
+  });
+  t.mock.method(containers, 'execCaptureChecked', async (id, cmd) => {
+    actions.push(cmd.join(' ') + ' ' + id);
+    return { exitCode: 0, stdout: 'Saved' };
+  });
+  t.mock.method(images, 'ensureImage', async () => {});
+  t.mock.method(containers, 'removeContainer', async () => {});
+  t.mock.method(containers, 'createContainer', async (spec) => {
+    built.push(spec);
+    return 'cid';
+  });
+  t.mock.method(containers, 'startContainer', async (id) => {
+    assert.equal(active.size, 0);
+    active.add(id);
+  });
+  const url = '/api/settings/server-mode';
+  assert.equal((await app.req('GET', url, { cookie: opCookie })).status, 403);
+  assert.equal((await app.req('POST', url, { cookie: opCookie, body: { enabled: true, confirmed: [] } })).status, 403);
+  const list = (await app.req('GET', url, { cookie })).json.running.map((s) => s.id);
+  assert.deepEqual(list, ['srv_a', 'srv_b']);
+  await assert.rejects(single.change(true, list, undefined, 'admin'), /Choose a server/);
+  await assert.rejects(single.change(true, [], 'srv_b', 'admin'), /list changed/);
+  assert.deepEqual(actions, []);
+  await single.change(true, list, 'srv_b', 'admin');
+  assert.deepEqual(actions, [
+    'rcon-cli save-all flush srv_a',
+    'stop srv_a',
+    'rcon-cli save-all flush srv_b',
+    'stop srv_b',
+  ]);
+  assert.deepEqual([...active], ['srv_b']);
+  assert.equal(built[0].ports.game, 25565);
+  assert.equal(built[0].resources.memoryMb, single.limits().memoryMb);
+  assert.equal(built[0].env.MAX_MEMORY, single.limits().heapMb + 'M');
+  assert.equal(row('srv_b').port_game, P(1));
+  await assert.rejects(servers.changeGamePort('srv_b', P(3)), /fixed/);
+  await assert.rejects(servers.startServer('srv_a', { actor: 'scheduler' }), /Stop the running server/);
+  await servers.startServer('srv_a', { allowSwitch: true, actor: 'admin' });
+  assert.deepEqual([...active], ['srv_a']);
+  await single.change(false, ['srv_a'], undefined, 'admin');
+  assert.equal(built.at(-1).ports.game, P(0));
+  assert.equal(built.at(-1).resources.memoryMb, 1536);
+  assert.equal(built.at(-1).env.MEMORY, '1024M');
+  assert.equal(single.enabled(), false);
+});
+
+test('single-server mode works with no running server and rejects racing launches and failed saves', async (t) => {
+  const single = require('../src/services/singleServer');
+  t.after(() => require('../src/services/settings').remove('singleServerMode'));
+  await single.change(true, [], undefined, 'admin');
+  assert.equal(single.enabled(), true);
+  const hold = Promise.withResolvers();
+  const op = single.protect(() => hold.promise)();
+  await assert.rejects(single.protect(async () => {})(), { code: 'BUSY' });
+  await assert.rejects(single.change(false, [], undefined, 'admin'), { code: 'BUSY' });
+  hold.resolve();
+  await op;
+  seed('srv_a', P(0));
+  const docker = mockDocker(t, { running: true });
+  t.mock.method(containers, 'execCaptureChecked', async () => ({ exitCode: 1, stdout: '' }));
+  await assert.rejects(single.change(false, ['srv_a'], undefined, 'admin'), /save and stop/);
+  assert.equal(docker.calls.stop, 0);
+  assert.equal(single.enabled(), true);
 });

@@ -2680,5 +2680,22 @@
   "· image": "· 镜像",
   "· on": "· 位于",
   "· on restart": "· 重启生效",
-  "↑ ↓ to browse · Tab to complete · Enter to run · Esc to close": "QQ 浏览 ^ Tab 完成 ^ 输入运行 ^ Esc 关闭"
+  "↑ ↓ to browse · Tab to complete · Enter to run · Esc to close": "QQ 浏览 ^ Tab 完成 ^ 输入运行 ^ Esc 关闭",
+  "Server mode": "开服模式",
+  "Multi": "多开",
+  "Single": "单开",
+  "Save and switch": "保存并切换",
+  "Switching server mode…": "正在切换开服模式…",
+  "Keep running": "保留运行",
+  "Choose a server to keep running.": "选择要保留运行的服务器",
+  "Other servers will save their worlds and stop. The selected server will save and restart on port 25565.": "其余服务器会保存世界并正常停服，选中的服务器会保存世界并在 25565 端口重启。",
+  "Saving worlds and stopping servers…": "正在保存世界并停服…",
+  "Starting the selected server…": "正在启动选中的服务器…",
+  "Another server operation is in progress. Please try again shortly.": "服务器正在执行其他操作，请稍后重试。",
+  "Could not save and stop the server. Check the console before switching.": "存档或停服失败，请检查控制台后再切换。",
+  "Insufficient host memory for single-server mode.": "宿主机内存不足，无法开启单开模式。",
+  "Game port is fixed at 25565 in single-server mode.": "单开模式固定使用 25565 端口。",
+  "Single-server mode is active. Stop the running server first.": "单开模式已启用，请先停止运行中的服务器。",
+  "The running server list changed. Review it and try again.": "运行中的服务器已变化，请重新选择。",
+  "Single-server mode uses port 25565 and automatic memory limits. Changes to saved memory settings apply in multi-server mode.": "单开模式统一使用 25565 端口并自动分配内存。保存的内存设置在多开模式下生效。"
 }

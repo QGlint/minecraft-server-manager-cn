@@ -28,7 +28,11 @@ const PHASES = [
     re: /Downloading modpack|Downloading.*server pack|install-(curseforge|modrinth)/i,
     label: 'Downloading modpack',
   },
-  { key: 'mods-download', re: /Downloaded mod file|Downloading mods|Downloaded \d+ files/i, label: 'Downloading mods' },
+  {
+    key: 'mods-download',
+    re: /Downloaded (?:mod file|\/data\/mods\/)|Downloading mods|Downloaded \d+ files/i,
+    label: 'Downloading mods',
+  },
   {
     key: 'loader-install',
     re: /Running (the )?.*(NeoForge|Forge|Fabric|Quilt).*installer|installer for Minecraft/i,
@@ -36,7 +40,7 @@ const PHASES = [
   },
   {
     key: 'server-download',
-    re: /Downloading (Paper|Purpur|server jar)|Downloading.*minecraft_server/i,
+    re: /\[MSM\] Downloading server\.jar|Downloading (Paper|Purpur|server jar)|Downloading.*minecraft_server/i,
     label: 'Downloading server',
   },
   {
@@ -59,7 +63,7 @@ function classifyPhase(logTail) {
   }
   if (!found) return null;
   if (found.key === 'mods-download') {
-    const count = (logTail.match(/Downloaded mod file/g) || []).length;
+    const count = (logTail.match(/Downloaded (?:mod file|\/data\/mods\/)/g) || []).length;
     return { key: found.key, label: count > 1 ? `Downloading mods (${count} in the last minute)` : found.label };
   }
   return { key: found.key, label: found.label };

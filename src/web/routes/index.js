@@ -148,6 +148,7 @@ function buildNav(id, tab, server, { isAdmin = false, perms = null, modServer = 
 router.use(
   asyncHandler(async (req, res, next) => {
     // Only the servers this user may view - the same filter every fleet-wide page applies.
+    res.locals.singleMode = require('../../services/singleServer').enabled();
     res.locals.visibleServerIds = permissions.visibleServerIds(req.user);
     res.locals.servers = permissions.filterVisible(req.user, sidebarServerVMs());
     // The badge counts only visible servers, with the same aggregate query for
@@ -323,7 +324,7 @@ async function renderServerList(req, res, next, { page }) {
     servers.sort(DASH_SORTS[sort]);
     if (page === 'resources') {
       for (const server of servers) {
-        server.editResources = permissions.can(req.user, server.id, 'settings');
+        server.editResources = !res.locals.singleMode && permissions.can(req.user, server.id, 'settings');
         server.applyResources = server.editResources && permissions.can(req.user, server.id, 'power');
       }
       return res.render('resources', {
@@ -488,6 +489,11 @@ router.get(
     if (!SERVER_TABS.includes(tab)) return next();
 
     const server = await serverVM(row);
+    if (tab === 'settings' && res.locals.singleMode) {
+      server.resources.heapMb = row.heap_mb;
+      server.resources.containerMemoryMb = row.container_memory_mb;
+      server.resources.initHeapMb = require('../../services/jvm').parseMemMb(row.env.INIT_MEMORY);
+    }
     // Docker settings (container name, network, extra ports/binds - including
     // host filesystem paths) are added ONLY here, never in serverVM, since
     // that view model is shared with the public /status/:slug page. They are
@@ -524,14 +530,14 @@ router.get(
       // IPv4s + game port, ready to copy.
       const os = require('node:os');
       const addrs = [];
-      const publicAddr = require('../../services/settings').publicAddress(row.port_game);
+      const publicAddr = require('../../services/settings').publicAddress(server.ports.game);
       if (publicAddr) addrs.push(publicAddr);
       for (const nics of Object.values(os.networkInterfaces())) {
         for (const nic of nics || []) {
-          if (nic.family === 'IPv4' && !nic.internal) addrs.push(`${nic.address}:${row.port_game}`);
+          if (nic.family === 'IPv4' && !nic.internal) addrs.push(`${nic.address}:${server.ports.game}`);
         }
       }
-      addrs.push(`localhost:${row.port_game}`);
+      addrs.push(`localhost:${server.ports.game}`);
       context.addresses = [...new Set(addrs)];
     } else if (tab === 'chat') {
       const live = require('../../services/liveCache').get(row.id);

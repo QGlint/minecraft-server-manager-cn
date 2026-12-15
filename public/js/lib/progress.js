@@ -8,7 +8,7 @@ import { openModal } from './modal.js';
 import { t as translate, message } from './i18n.js';
 import { toast } from './toast.js';
 
-export function runTask({ title, start, pollMs = 700 }) {
+export function runTask({ title, start, pollMs = 700, inline = false }) {
   return new Promise((resolve, reject) => {
     const content = document.createElement('div');
     content.className = 'space-y-3 text-sm';
@@ -22,21 +22,23 @@ export function runTask({ title, start, pollMs = 700 }) {
     // Dismissing the modal must SETTLE the promise - a pending-forever promise
     // leaves the launching flow dead (no toast, no redirect) and its trigger
     // button re-clickable. Callers check err.dismissed to skip error toasts.
-    const modal = openModal({
-      title,
-      content,
-      size: 'sm',
-      onClose: () => {
-        closed = true;
-        if (!settled) {
-          settled = true;
-          toast('This keeps running in the background. Follow it from the tasks tray in the top bar.', {
-            kind: 'info',
-          });
-          reject(Object.assign(new Error('Progress dismissed'), { dismissed: true }));
-        }
-      },
-    });
+    const modal = inline
+      ? { close() {} }
+      : openModal({
+          title,
+          content,
+          size: 'sm',
+          onClose: () => {
+            closed = true;
+            if (!settled) {
+              settled = true;
+              toast('This keeps running in the background. Follow it from the tasks tray in the top bar.', {
+                kind: 'info',
+              });
+              reject(Object.assign(new Error('Progress dismissed'), { dismissed: true }));
+            }
+          },
+        });
     const stepEl = content.querySelector('[data-step]');
     stepEl.textContent = translate('Starting…');
     const barEl = content.querySelector('[data-bar]');

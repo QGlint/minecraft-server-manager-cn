@@ -102,3 +102,12 @@ test('statusDetail prefers a parsed player list over phase/up branches', () => {
   });
   assert.equal(detail, null);
 });
+
+test('classifyPhase recognises current helper and regional download logs', () => {
+  const r = liveCache.classifyPhase(
+    '[mc-image-helper] INFO : Downloaded /data/mods/one.jar\n[mc-image-helper] INFO : Downloaded /data/mods/two.jar'
+  );
+  assert.equal(r.key, 'mods-download');
+  assert.match(r.label, /2 in the last minute/);
+  assert.equal(liveCache.classifyPhase('[MSM] Downloading server.jar (mirror)').key, 'server-download');
+});

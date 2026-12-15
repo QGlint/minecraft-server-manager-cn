@@ -4,6 +4,7 @@
       it `truncate` never engages and a long title pushes the actions off-screen. }}
   <h1 class="min-w-0 flex-1 truncate text-lg font-semibold">{{t title}}</h1>
   <div class="ml-auto flex shrink-0 items-center gap-2">
+    <button type="button" data-server-mode aria-pressed="{{#if singleMode}}true{{else}}false{{/if}}" class="shrink-0 rounded-md border px-2 py-1 text-xs font-medium {{#if singleMode}}border-grass-500 bg-grass-500/10 text-ok{{else}}border-line bg-surface text-ink{{/if}}" {{#unless (eq user.role 'admin')}}disabled{{/unless}} aria-label="Server mode" data-tip="Server mode">{{#if singleMode}}Single{{else}}Multi{{/if}}</button>
     {{> language}}
     <div id="task-tray" class="relative hidden">
       <button class="btn btn-ghost btn-sm relative" aria-label="Background tasks" data-tip="Background tasks">

@@ -94,3 +94,29 @@ test('refreshStatuses does not flag a server still within the 2-minute grace win
   assert.equal(fetchLogsCalls, 0); // no log fetch this early - see the 2-minute check
   assert.equal(events.listEvents({ serverId: id }).length, 0);
 });
+
+test('a pack only stays in starting while downloads make recent progress', async (t) => {
+  const fs = require('node:fs');
+  const { dataPath } = require('../src/storage/pathGuard');
+  const id = 'srv_wd_pack';
+  seedStartingServer(id, 30);
+  const state = () => db.get('SELECT status FROM servers WHERE id = ?', id).status;
+  const old = new Date(Date.now() - 15 * 60_000);
+  const event = ' [mc-image-helper] INFO : Downloaded /data/mods/mod.jar';
+  logTail = old.toISOString() + event;
+  await servers.refreshStatuses();
+  assert.equal(state(), 'stalled');
+  logTail = new Date().toISOString() + event;
+  await servers.refreshStatuses();
+  assert.equal(state(), 'starting');
+  logTail = new Date().toISOString() + ' [mc-image-helper] retrying';
+  fs.mkdirSync(dataPath('servers', id, 'mods'), { recursive: true });
+  const file = dataPath('servers', id, 'mods', 'large.jar.download');
+  fs.writeFileSync(file, 'partial');
+  t.after(() => fs.rmSync(file, { force: true }));
+  await servers.refreshStatuses();
+  assert.equal(state(), 'starting');
+  fs.utimesSync(file, old, old);
+  await servers.refreshStatuses();
+  assert.equal(state(), 'stalled');
+});

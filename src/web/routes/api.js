@@ -13,6 +13,7 @@ const multer = require('multer');
 const { z } = require('zod');
 const { boolish } = require('../../utils/boolish');
 const servers = require('../../services/servers');
+const single = require('../../services/singleServer');
 const ports = require('../../services/ports');
 const mojang = require('../../services/mojang');
 const tasks = require('../../services/tasks');
@@ -115,7 +116,11 @@ router.post(
   asyncHandler(async (req, res, next) => {
     const input = createSchema.parse(req.body);
     requireAdminForOverrides(req, input);
-    const server = await servers.createServer(input, { actor: req.user.username, start: input.start !== false });
+    const server = await servers.createServer(input, {
+      actor: req.user.username,
+      start: input.start !== false,
+      allowSwitch: req.user.role === 'admin',
+    });
     res.status(201).json({ ok: true, server: publicServer(server) });
   })
 );
@@ -130,7 +135,10 @@ for (const action of ['start', 'stop', 'restart', 'kill', 'recreate']) {
     `/servers/:id/${action}`,
     requireCap('power'),
     asyncHandler(async (req, res, next) => {
-      await servers[`${action}Server`](req.params.id, { actor: req.user.username });
+      await servers[`${action}Server`](req.params.id, {
+        actor: req.user.username,
+        allowSwitch: req.user.role === 'admin',
+      });
       res.json({ ok: true, server: publicServer(servers.getServer(req.params.id)) });
     })
   );
@@ -553,6 +561,29 @@ router.get(
   requireRoleKeys('admin'),
   asyncHandler(async (req, res, next) => {
     res.json({ ok: true, update: await panelUpdate.checkLatest({ refresh: req.query.refresh === '1' }) });
+  })
+);
+
+router.get(
+  '/settings/server-mode',
+  requireRoleKeys('admin'),
+  asyncHandler(async (req, res) => {
+    res.json({ ok: true, enabled: single.enabled(), running: await single.active(), ...single.limits() });
+  })
+);
+router.post(
+  '/settings/server-mode',
+  requireRoleKeys('admin'),
+  asyncHandler((req, res) => {
+    const { enabled, confirmed, keep } = z
+      .object({ enabled: z.boolean(), confirmed: z.array(z.string()), keep: z.string().optional() })
+      .parse(req.body);
+    const actor = req.user.username;
+    const taskId = tasks.run('Switching server mode…', { actor }, async (t) => {
+      await single.change(enabled, confirmed, keep, actor, (label) => t.step(label));
+      return { enabled: single.enabled() };
+    });
+    res.status(202).json({ ok: true, taskId });
   })
 );
 
@@ -1191,7 +1222,7 @@ router.post(
       // force: fresh server - there is no world yet to version-guard.
       await packs.applyPack(server.id, resolved, { actor, force: true });
       t.step('Starting the server (the pack downloads and installs on first boot)…');
-      await servers.startServer(server.id, { actor });
+      await servers.startServer(server.id, { actor, allowSwitch: req.user.role === 'admin' });
       return {
         serverId: server.id,
         name: server.display_name,
@@ -3147,7 +3178,7 @@ router.post(
         }
       }
       t.step('Starting server…');
-      await servers.startServer(server.id, { actor });
+      await servers.startServer(server.id, { actor, allowSwitch: req.user.role === 'admin' });
       return {
         serverId: server.id,
         name: server.display_name,
@@ -3307,7 +3338,7 @@ router.post(
           onStep: (s) => t.step(s),
         });
         t.step('Starting server…');
-        await servers.startServer(server.id, { actor });
+        await servers.startServer(server.id, { actor, allowSwitch: req.user.role === 'admin' });
         return { serverId: server.id, name: server.display_name, report };
       } finally {
         await fsp.rm(zipPath, { force: true }).catch(() => {});
@@ -3320,7 +3351,7 @@ router.post(
 function publicServer(s) {
   if (!s) return null;
   const { rcon_password_cipher, env_json, notes, env, ...rest } = s;
-  return rest;
+  return { ...rest, port_game: single.gamePort(s.port_game) };
 }
 
 router.use(makeJsonErrorHandler('api', { fileTooLarge: 'That image is too large (max 16 MB).' }));

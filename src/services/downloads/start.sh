@@ -1,0 +1,28 @@
+#!/bin/bash
+# Read only panel-generated status lines. No commands, URLs or shell fragments
+# are evaluated. Keep stdout on Docker's original log stream throughout boot.
+set -eu
+trap 'exit 0' TERM INT
+echo '[MSM] Starting download checks'
+exec 3</msm/progress
+while true; do
+  while IFS= read -r line <&3; do
+    printf '[MSM] %s\n' "$line"
+  done
+  if [[ -f /msm/failed ]]; then echo '[MSM] ERROR: download failed' >&2; exit 1; fi
+  if [[ -f /msm/ready ]]; then break; fi
+  if (( SECONDS >= 7200 )); then echo '[MSM] ERROR: download timed out' >&2; exit 1; fi
+  sleep 1
+done
+exec 3<&-
+if [[ -f /msm/server.jar ]]; then
+  export TYPE=CUSTOM FAMILY=VANILLA CUSTOM_SERVER=/msm/server.jar
+fi
+if [[ -f /msm/installer.jar ]]; then
+  case "$TYPE" in
+    NEOFORGE) export NEOFORGE_INSTALLER=/msm/installer.jar ;;
+    FORGE) export FORGE_INSTALLER=/msm/installer.jar ;;
+  esac
+fi
+echo '[MSM] Starting itzg installer'
+exec /image/scripts/start "$@"

@@ -75,7 +75,7 @@ function portForwardGuidance(port) {
 
 async function inviteInfo(serverId) {
   const server = mustGet(serverId);
-  const port = server.port_game;
+  const port = require('../services/singleServer').gamePort(server.port_game);
   const candidates = localIPv4s().map((ip) => `${ip}:${port}`);
 
   const mcVersion = await displayVersion(server.mc_version);
@@ -207,7 +207,8 @@ async function generateMrpack(serverId, { host } = {}) {
     files,
   };
 
-  const address = host || `${localIPv4s()[0] || 'localhost'}:${server.port_game}`;
+  const address =
+    host || `${localIPv4s()[0] || 'localhost'}:${require('../services/singleServer').gamePort(server.port_game)}`;
   const serversDat = buildServersDat({ name: server.display_name, ip: address });
 
   fs.mkdirSync(dataPath('tmp'), { recursive: true });

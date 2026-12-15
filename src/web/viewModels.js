@@ -85,6 +85,7 @@ function packServerVMs() {
 }
 
 async function serverVM(s, { withLive = true, ctx = null } = {}) {
+  s = require('../services/singleServer').runtime(s);
   // ctx (optional) carries pre-fetched per-server DB reads batched across the
   // whole list (see serverVMs) so a dashboard with N servers issues ~O(N)
   // queries instead of ~6N. When absent, fall back to per-call lookups.

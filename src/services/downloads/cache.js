@@ -7,7 +7,7 @@ const { pipeline } = require('node:stream/promises');
 const { Readable, Transform } = require('node:stream');
 const { setTimeout: delay } = require('node:timers/promises');
 const { dataPath, safeJoin } = require('../../storage/pathGuard');
-const { toHostPath } = require('../../docker/hostPath');
+
 const sources = require('./sources');
 const httpError = require('../../utils/httpError');
 
@@ -36,14 +36,24 @@ async function artifact({ url, mirrorPath, digest, limit, source = sources.polic
   const dir = cacheDir();
   await fsp.mkdir(dir, { recursive: true });
   const file = safeJoin(dir, digest + '.jar');
+  const log = sources.tracking.getStore()?.log;
+  const name = new URL(url).pathname.split('/').pop();
+  log?.('Checking ' + name);
   return sources.singleFlight(file, async () => {
-    if (await valid(file, digest)) return file;
+    if (await valid(file, digest)) {
+      log?.('Cache verified: ' + name);
+      return file;
+    }
     for (let attempt = 0; ; attempt++) {
       try {
         return await sources.request(
           url,
           { source, mirrorPath, guarded: true, timeout: limit > 32000000 ? 120000 : 25000 },
-          async (res) => {
+          async (res, mirror) => {
+            const total = Number(res.headers.get('content-length'));
+            const origin = new URL(mirror ? source.mirror : url).host;
+            log?.('Downloading ' + name + ' (' + origin + ')');
+            let last = Date.now();
             const tmp = safeJoin(dir, randomUUID() + '.part');
             let received = 0;
             const hash = createHash(digest.length === 40 ? 'sha1' : 'sha256');
@@ -53,6 +63,16 @@ async function artifact({ url, mirrorPath, digest, limit, source = sources.polic
                 if (received > limit) return done(httpError(413, 'Download exceeds size limit'));
                 hash.update(chunk);
                 onProgress(received);
+                if (log && Date.now() - last > 5000) {
+                  last = Date.now();
+                  log(
+                    name +
+                      ' ' +
+                      (received / 1048576).toFixed(1) +
+                      ' MiB' +
+                      (total ? ' / ' + (total / 1048576).toFixed(1) + ' MiB' : '')
+                  );
+                }
                 done(null, chunk);
               },
             });
@@ -65,6 +85,7 @@ async function artifact({ url, mirrorPath, digest, limit, source = sources.polic
               if (hash.digest('hex') !== digest)
                 throw Object.assign(httpError(502, 'Download checksum mismatch'), { code: 'CHECKSUM_MISMATCH' });
               await fsp.rename(tmp, file);
+              log?.('Verified ' + name);
               return file;
             } finally {
               await fsp.rm(tmp, { force: true });
@@ -81,7 +102,7 @@ async function artifact({ url, mirrorPath, digest, limit, source = sources.polic
 }
 
 function bind(file, containerPath) {
-  return { hostPath: toHostPath(file), containerPath, mode: 'ro' };
+  return { file, containerPath };
 }
 
 async function summary() {

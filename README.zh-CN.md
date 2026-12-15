@@ -4,7 +4,26 @@
 
 这是基于 [anefzaoui/minecraft-server-manager](https://github.com/anefzaoui/minecraft-server-manager) 的分支，沿用官方 [itzg/minecraft-server](https://github.com/itzg/docker-minecraft-server) 镜像。可在创建向导选择 LittleSkin，按地区选择下载源，也可以管理已有实例的额外环境变量。
 
-## 用 Docker Compose 安装
+## 使用 CN 镜像安装
+
+面板镜像为 `ghcr.io/qglint/minecraft-server-manager-cn:latest`，游戏容器仍由面板根据 Java 版本选择 itzg 镜像。只需安装脚本或单个 Compose 文件。使用前确认 [CN 发布任务](https://github.com/QGlint/minecraft-server-manager-cn/actions/workflows/ci.yml) 已发布可拉取的镜像。若 GHCR 报 `denied`，请检查镜像是否已发布及仓库访问权限，或使用下方本地构建方法。
+
+在新目录下载 Compose 文件，也可以直接复制该文件到目标机。首次运行以下命令会创建数据目录和配置文件。已有部署请保留原有配置和数据路径。
+
+```sh
+curl -fSL https://raw.githubusercontent.com/QGlint/minecraft-server-manager-cn/main/docker-compose.yml -o docker-compose.yml
+mkdir -p data
+test -f .env || printf 'DATA_DIR_HOST=%s/data\nMSM_REGION=CN\n' "$PWD" > .env
+docker compose config --quiet
+docker compose pull panel
+docker compose up -d panel
+```
+
+更新时先备份整个数据目录，包括隐藏文件、数据库和密钥，再运行最后两条命令。一个数据目录只能由一个面板管理。使用镜像归档离线安装时，先运行 `docker image load -i panel.tar.gz`，在 `.env` 中指定导入的 `PANEL_IMAGE` 和 `PANEL_PULL_POLICY=never`，跳过拉取步骤。
+
+也可以下载 [安装脚本](deploy/install.sh) 后执行 `sudo bash install.sh --bind 127.0.0.1`。脚本默认安装到 `/opt/msm`。地区等设置可写入该目录下的 `.env`，然后在该目录执行 `docker compose up -d`。
+
+## 从源码构建
 
 需要 Linux、Docker Engine、Compose v2 或更高版本，以及可访问 Docker 的账号。在本分支的仓库根目录运行以下命令。已有 `.env` 时请直接编辑它，避免覆盖现有设置。
 
@@ -12,7 +31,7 @@
 mkdir -p data
 test -f .env || printf 'DATA_DIR_HOST=%s/data\nMSM_REGION=CN\n' "$PWD" > .env
 docker compose config --quiet
-docker compose up -d --build
+docker compose -f docker-compose.yml -f compose.build.yml up -d --build
 docker compose logs --tail=60 panel
 ```
 
@@ -20,25 +39,25 @@ docker compose logs --tail=60 panel
 
 首次设置时选择国家或地区和时区。国内可选中国和 `Asia/Shanghai`。设置页面和右上角可单独切换简体中文、英文或自动，浏览器会记住选择。容器内的地区可能与宿主机不同，首次启动可用 `MSM_REGION=CN` 指定。国际部署可删除此项，在面板选择实际地区，或将下载源设为官方。
 
-> 本分支默认从当前源码构建。英文 README 中的一键安装脚本和默认发行版指向上游，会安装上游面板。切换前请备份整个数据目录，包括隐藏文件、数据库和密钥。同一个数据目录只能由一个面板管理。
+> 后续源码部署命令也要带上 `-f docker-compose.yml -f compose.build.yml`，或在 `.env` 中指定 `PANEL_IMAGE=msm-cn:local` 和 `PANEL_PULL_POLICY=never`。
 
 ### 常用配置
 
 在 Compose 同目录的 `.env` 中填写，调整后运行 `docker compose up -d`。面板内已保存的地区和下载源优先使用。镜像仓库和构建源应由部署者选用可信服务。
 
-| 变量                               | 用途                                                                                                                                         |
-| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DATA_DIR_HOST`                    | 必填，宿主机绝对路径。面板容器内映射为 `/data`。                                                                                             |
-| `PANEL_HOST`、`PANEL_PORT`         | 面板宿主机监听地址和端口，默认为 `127.0.0.1` 和 `25564`。                                                                                    |
-| `MSM_REGION`、`MSM_LANGUAGE`       | 初始国家代码及默认语言。语言可用 `auto`、`zh-CN` 或 `en`。                                                                                   |
-| `MSM_DOWNLOAD_SOURCE`              | 初始值可用 `auto`、`official`、`bmclapi` 或 `custom`。                                                                                       |
-| `MSM_MIRROR_URL`                   | 自定义源使用兼容 BMCLAPI 的公网 HTTPS 根地址，不含凭据、查询参数和片段。                                                                     |
-| `MSM_CACHE_DIR`                    | `DATA_DIR_HOST/cache/` 下的子目录名，默认 `downloads`。允许字母、数字、短横线和下划线。                                                      |
-| `MC_IMAGE_REPO_CN`                 | 国内模式下可选的 itzg 镜像仓库，不带标签，需要同步 `latest` 及所需的 Java 标签。                                                             |
-| `MC_IMAGE_REPO`                    | 所有地区使用的固定仓库。设置后优先于国内仓库。留空使用地区策略。                                                                             |
-| `NODE_IMAGE`、`NPM_REGISTRY`       | 构建面板时使用的 Node 24 Alpine 基础镜像和 npm 仓库。请勿把凭据写入构建参数。                                                                |
-| `PANEL_IMAGE`、`PANEL_PULL_POLICY` | 已发布的面板镜像及拉取策略。默认 `msm-cn:local` 和 `build`。使用可信预构建镜像时设为对应标签和 `missing` 或 `always`，启动时去掉 `--build`。 |
-| `PANEL_RELEASE_REPO`               | 面板版本检查使用的 GitHub 仓库，格式为 `组织/仓库`。留空检查上游，检查本身不会替换容器。                                                     |
+| 变量                               | 用途                                                                                                          |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `DATA_DIR_HOST`                    | 必填，宿主机绝对路径。面板容器内映射为 `/data`。                                                              |
+| `PANEL_HOST`、`PANEL_PORT`         | 面板宿主机监听地址和端口，默认为 `127.0.0.1` 和 `25564`。                                                     |
+| `MSM_REGION`、`MSM_LANGUAGE`       | 初始国家代码及默认语言。语言可用 `auto`、`zh-CN` 或 `en`。                                                    |
+| `MSM_DOWNLOAD_SOURCE`              | 初始值可用 `auto`、`official`、`bmclapi` 或 `custom`。                                                        |
+| `MSM_MIRROR_URL`                   | 自定义源使用兼容 BMCLAPI 的公网 HTTPS 根地址，不含凭据、查询参数和片段。                                      |
+| `MSM_CACHE_DIR`                    | `DATA_DIR_HOST/cache/` 下的子目录名，默认 `downloads`。允许字母、数字、短横线和下划线。                       |
+| `MC_IMAGE_REPO_CN`                 | 国内模式下可选的 itzg 镜像仓库，不带标签，需要同步 `latest` 及所需的 Java 标签。                              |
+| `MC_IMAGE_REPO`                    | 所有地区使用的固定仓库。设置后优先于国内仓库。留空使用地区策略。                                              |
+| `NODE_IMAGE`、`NPM_REGISTRY`       | 构建面板时使用的 Node 24 Alpine 基础镜像和 npm 仓库。请勿把凭据写入构建参数。                                 |
+| `PANEL_IMAGE`、`PANEL_PULL_POLICY` | 已发布的面板镜像及拉取策略。默认使用 CN 镜像和 `missing`。源码构建文件另有 `msm-cn:local` 和 `build` 默认值。 |
+| `PANEL_RELEASE_REPO`               | 面板版本检查使用的 GitHub 仓库，格式为 `组织/仓库`。留空检查 CN 仓库，检查本身不会替换容器。                  |
 
 Docker 拉取发生在面板启动之前。默认使用宿主机已有的 Docker Hub 镜像加速配置，不会自动修改守护进程或安装证书。无法直接拉取时可使用已同步的可信仓库，或在联网环境用 `docker image save` 导出并在目标机用 `docker image load` 导入。游戏 Java 运行时随 itzg 镜像提供，无需在宿主机另装 Java。
 
@@ -49,7 +68,7 @@ Docker 拉取发生在面板启动之前。默认使用宿主机已有的 Docker
 若面板日志显示连接 Docker 出现 `EACCES`，请先检查套接字权限和 SELinux 审计记录。优先使用部署环境已有的最小权限策略。确认是 SELinux 拒绝访问、且信任当前面板镜像时，可选择以下兼容配置。它通过 Docker 的 [label=disable](https://docs.docker.com/reference/cli/docker/container/run/) 取消面板容器的标签隔离，宿主机和游戏容器仍保持原策略。后续更新和停止时也使用相同的两个 `-f` 参数。
 
 ```sh
-docker compose -f docker-compose.yml -f compose.selinux.yml up -d --build
+docker compose -f docker-compose.yml -f compose.selinux.yml up -d
 ```
 
 ## 下载源与缓存
@@ -61,11 +80,13 @@ docker compose -f docker-compose.yml -f compose.selinux.yml up -d --build
 | Minecraft 版本清单、Fabric 加载器列表 | 按源缓存。镜像失败时回退官方。                                                                                                                                             |
 | NeoForge、Forge 构建列表              | 镜像读取 Maven XML。官方 NeoForge 读取 JSON。Forge 推荐标签取自官方。                                                                                                      |
 | 固定版本原版服                        | 支持 1.18 至 1.29 和年份版本的正式版本号。核对版本 JSON 和服务端 JAR 的 SHA-1 后，以只读文件交给 itzg 的 CUSTOM 入口，保留原版系列及面板内的原版类型。                     |
-| 固定 Forge、NeoForge                  | 优先使用校验后的本地安装器，预取安装清单中有摘要且路径匹配的 Maven 依赖。NeoForge 26.4.0.28-beta 内置已核对的 SHA-256。其他版本需要能取得官方校验文件。                    |
+| 固定 Forge、NeoForge                  | 优先使用校验后的本地安装器，预取安装清单中有摘要且路径匹配的 Maven 依赖。NeoForge 26.3.0.119 和 26.4.0.28-beta 内置已核对的 SHA-256。其他版本需要能取得官方校验文件。      |
 | LittleSkin 和自定义认证               | 自动下载固定版本的 authlib-injector，使用发布方 SHA-256 校验。                                                                                                             |
 | Fabric 服务端                         | 固定游戏版本时预取经校验的原版服务端文件，沿用 Fabric 官方启动器。自定义启动器和手工指定的游戏 JAR 保持原配置。                                                            |
 | Quilt 加载器版本                      | 主接口失败时查询 Quilt 官方 Maven 元数据，安装器仍由 itzg 调用。                                                                                                           |
 | 整合包和模组平台                      | 保留原站授权、版本固定和校验逻辑。单独安装 Modrinth、CurseForge 文件时按项目和版本查找已有文件，重新核对发布方摘要后复用。整合包内的依赖仍可能由第三方安装器直接访问原站。 |
+
+点击启动后，容器先启动，再进行国内源下载与外置认证组件校验。面板将进度写入原有容器控制台，随后交给 itzg 启动脚本。已有容器需要重建一次才能使用此流程。拉取 Docker 镜像和创建时单独添加模组仍沿用面板原有流程。启动超过 10 分钟后，近期有已完成的下载或仍在写入模组文件时继续显示启动中。
 
 如需使用预下载，请同时选定 Minecraft 和加载器的具体版本。动态版本、手动指定安装器、无法校验的安装资源和未覆盖的依赖仍交由镜像处理。源设置对后续面板请求和新建或重建容器生效。不会接管容器内所有 HTTPS 流量。
 
@@ -88,6 +109,12 @@ docker compose -f docker-compose.yml -f compose.selinux.yml up -d --build
 
 有设置权限的用户可以同时调整多个可见实例的 CPU、Java 堆和容器内存上限。CPU 核心数可用小数，0 表示不限。容器上限必须大于 Java 堆，并为系统和其他服务预留内存。可单独保存或点击「保存更改」逐台保存，失败的行会保留输入并显示错误。保存不会重启服务器。拥有电源管理权限时可以逐台确认重建，重建会同时应用该实例的其他待生效配置。
 
+## 单开与多开
+
+管理员可以点击顶栏语言选择器左侧的「单开 / 多开」切换。切到单开时，若有多台服在运行，点击要保留的服务器卡片，确认边框高亮后提交。没有运行中的服务器或只有一台时直接切换。已就绪的服务器先执行 `save-all flush`，随后正常停服。保留的实例也会短暂重启以应用端口和内存配置。正在下载的实例停服会中断本次安装。
+
+单开时同时只运行一台游戏服，对外使用 25565 端口。默认给宿主机保留总内存的八分之一，至少 1 GiB。剩余部分作为容器内存上限，其中 80% 作为 Java 最大堆，按需使用。管理员手动启动另一台时会先关闭当前实例。切回多开时恢复各实例原来的端口和内存配置，已停止的服务器需手动启动。切换时重建容器会一并应用待生效配置。
+
 ## 存档与备份
 
 在实例的「世界」页可以下载、复制和重命名存档。导入时选择并排安装可保留旧存档。切换前请停服，激活目标世界后再开服。切换世界会沿用实例的加载器、模组和配置，跨版本或整合包迁移前请备份并检查兼容性。
@@ -101,7 +128,7 @@ docker compose -f docker-compose.yml -f compose.selinux.yml up -d --build
 更新源码部署时，先备份数据并切换到已测试的目标提交，再运行以下命令。面板升级和游戏服版本升级独立进行。
 
 ```sh
-docker compose up -d --build
+docker compose -f docker-compose.yml -f compose.build.yml up -d --build
 docker compose ps
 docker compose logs --tail=60 panel
 ```

@@ -30,8 +30,10 @@
   </div>
   <div class="flex flex-wrap items-center justify-between gap-3">
     <div><h3 class="font-semibold">Server allocations</h3>
+      {{#if singleMode}}<p class="help">Single-server mode uses port 25565 and automatic memory limits. Changes to saved memory settings apply in multi-server mode.</p>{{else}}
       <p class="help">Set CPU to 0 for unlimited cores. Save first, then rebuild each container to apply changes.</p>
       <p class="help"><span>Configured memory limits</span> <strong data-planned></strong> <span class="text-warn hidden" data-warning>Combined limits exceed host memory.</span></p>
+      {{/if}}
     </div>
     <div class="flex flex-wrap items-center gap-3">
       <span class="text-xs text-ink-faint" data-updated></span>

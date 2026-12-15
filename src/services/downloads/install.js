@@ -28,6 +28,10 @@ const repositories = [
 // the official Maven host is unreachable. Other builds fetch their own checksum.
 const known = new Map([
   [
+    'https://maven.neoforged.net/releases/net/neoforged/neoforge/26.3.0.119/neoforge-26.3.0.119-installer.jar',
+    '59c2e0cc29382afba2935f8314e42d5f4ce8b22b361a7ed27a15cedcd21a7309',
+  ],
+  [
     'https://maven.neoforged.net/releases/net/neoforged/neoforge/26.4.0.28-beta/neoforge-26.4.0.28-beta-installer.jar',
     '547d4e24ad8b9647cd8575763f5859be6f3e541baaab2734fce43b4c52141fbf',
   ],
@@ -128,6 +132,7 @@ async function minecraftJar(mc, source) {
 }
 
 async function seed(dir, relative, file) {
+  if (sources.tracking.getStore()?.current() === false) throw new Error('Boot cancelled');
   const target = safeJoin(dir, relative);
   await fs.mkdir(path.dirname(target), { recursive: true });
   // Never hard-link into a writable instance or overwrite operator-managed files.
@@ -220,7 +225,7 @@ async function prepare(server, env, onProgress = (_msg) => {}) {
     let done = 0;
     // Two workers, no speculative parallel transfers from multiple mirrors.
     async function worker() {
-      while (items.length && failed < 4 && Date.now() < deadline) {
+      while (items.length && failed < 4 && Date.now() < deadline && sources.tracking.getStore()?.current() !== false) {
         const item = items.shift();
         try {
           const target = safeJoin(dir, item.relative);
@@ -238,6 +243,7 @@ async function prepare(server, env, onProgress = (_msg) => {}) {
     if (failed || items.length)
       logger.warn('Leaving missing libraries to the installer.', { failed, pending: items.length });
   } catch (err) {
+    onProgress('Continuing with the image installer (' + (err.code || err.name) + ')');
     logger.warn('Prefetch unavailable. Continuing with the image installer.', { reason: err.message });
   }
   return binds;

@@ -59,8 +59,9 @@ function changed(form) {
 }
 function refresh() {
   const total = forms.reduce((n, f) => n + Number(f.elements.containerMemoryMb.value), 0);
-  text(panel, '[data-planned]', gb(total) + (host ? ' / ' + gb(host.memTotalMb) : ''));
-  panel.querySelector('[data-warning]').classList.toggle('hidden', !host || total <= host.memTotalMb);
+  if (panel.querySelector('[data-planned]'))
+    text(panel, '[data-planned]', gb(total) + (host ? ' / ' + gb(host.memTotalMb) : ''));
+  panel.querySelector('[data-warning]')?.classList.toggle('hidden', !host || total <= host.memTotalMb);
   for (const form of editable) {
     form.querySelector('fieldset').disabled = busy;
     form.querySelector('[type=submit]').disabled = busy || !changed(form);

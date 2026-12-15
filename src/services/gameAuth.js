@@ -67,9 +67,8 @@ function apply(env) {
   return env;
 }
 
-async function prepare(env) {
-  if (!endpoint(env)) return [];
-  return [cache.bind(await cache.artifact(AGENT), AGENT_PATH)];
+async function agentFile() {
+  return cache.bind(await cache.artifact(AGENT), AGENT_PATH);
 }
 
-module.exports = { validateEnv, apply, prepare, endpoint };
+module.exports = { validateEnv, apply, agentFile, endpoint };

@@ -1,6 +1,7 @@
 // Minecraft Server Manager client entry. Shared behaviors live in ./lib/* - every page gets
 // the same modals, tooltips, toasts, dropdowns, and custom selects.
 
+import { setupServerMode } from './lib/serverMode.js';
 import { toast } from './lib/toast.js';
 import { friendlyError } from './lib/errors.js';
 import { openModal } from './lib/modal.js';
@@ -329,6 +330,7 @@ async function api(url, method = 'GET', body) {
   }
 }
 window.CD.api = api;
+setupServerMode(api);
 
 // ---- Delete confirmation: requires typing the server name. Files and backups
 // are KEPT on disk by default; a danger checkbox opts in to permanently

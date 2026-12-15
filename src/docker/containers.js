@@ -9,6 +9,7 @@ const { getDocker } = require('./connect');
 const { toHostPath } = require('./hostPath');
 const db = require('../db');
 
+const boot = require('../services/downloads/boot');
 const LABEL = 'msm.id';
 const GAME_PORT = '25565';
 const RCON_PORT = '25575';
@@ -73,12 +74,18 @@ async function createContainer(spec) {
     RestartPolicy: { Name: 'no' }, // the panel owns restarts (crash backoff, quota stops)
   };
   if (spec.networkName) hostConfig.NetworkMode = spec.networkName;
+  const labels = { [LABEL]: spec.serverId, 'msm.managed': 'true' };
+  if (spec.boot) {
+    labels[boot.LABEL] = spec.boot.label;
+    hostConfig.Binds.push(spec.boot.bind);
+  }
 
   const container = await docker.createContainer({
     name: spec.containerName || containerName(spec.serverId),
     Image: spec.image,
     Env: Object.entries(spec.env).map(([k, v]) => `${k}=${v}`),
-    Labels: { [LABEL]: spec.serverId, 'msm.managed': 'true' },
+    Labels: labels,
+    ...(spec.boot ? { Entrypoint: ['/bin/bash', '/msm/start.sh'] } : {}),
     ExposedPorts: exposed,
     Tty: false,
     OpenStdin: false,
@@ -203,6 +210,7 @@ async function inspectStatus(serverId) {
       startedAt: s.Running ? s.StartedAt : null,
       finishedAt: s.FinishedAt,
       oomKilled: Boolean(s.OOMKilled),
+      downloadBoot: Boolean(info.Config?.Labels?.[boot.LABEL]),
       containerId: info.Id,
       imageId: info.Image,
     };
@@ -213,7 +221,12 @@ async function inspectStatus(serverId) {
 }
 
 async function startContainer(serverId) {
-  await getContainer(serverId).start();
+  const container = getContainer(serverId);
+  const { Config, State } = await container.inspect();
+  const managed = Config?.Labels?.[boot.LABEL] && !State.Running;
+  if (managed) boot.reset(serverId);
+  await container.start();
+  if (managed) boot.launch(serverId, Config);
 }
 
 /**
@@ -223,6 +236,13 @@ async function startContainer(serverId) {
  */
 async function stopContainer(serverId, { graceSeconds = 90 } = {}) {
   const container = getContainer(serverId);
+  if (boot.waiting(serverId)) {
+    boot.cancel(serverId);
+    await container.stop({ t: 10 }).catch((err) => {
+      if (![304, 404].includes(err.statusCode)) throw err;
+    });
+    return;
+  }
   try {
     // Send the in-game `stop` (saves the world). execCapture reads + destroys the
     // exec stream and has a timeout, so we don't leak a hijacked connection here.
@@ -253,6 +273,7 @@ async function stopContainer(serverId, { graceSeconds = 90 } = {}) {
 async function killContainer(serverId) {
   try {
     await getContainer(serverId).kill();
+    boot.cancel(serverId);
   } catch (err) {
     if (err.statusCode !== 404 && err.statusCode !== 409) throw err; // 409 = not running
   }
@@ -264,6 +285,7 @@ async function removeContainer(serverId) {
   } catch (err) {
     if (err.statusCode !== 404) throw err;
   }
+  boot.clean(serverId);
 }
 
 /**
