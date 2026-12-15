@@ -203,3 +203,12 @@ test('end-to-end scenarios', { skip: process.env.MSM_DEPLOY_E2E !== '1' }, () =>
   });
   assert.match(out, /\d+ passed, 0 failed/);
 });
+
+test('CN first install persists locale and regional downloads, regular install stays automatic', () => {
+  const initial = sh('parse_args --cn; render_env /opt/msm');
+  for (const value of ['MSM_REGION=CN', 'MSM_LANGUAGE=zh-CN', 'MSM_DOWNLOAD_SOURCE=auto'])
+    assert.ok(initial.split('\n').includes(value));
+  assert.doesNotMatch(sh('render_env /opt/msm'), /^MSM_REGION=/m);
+  const version = require('../package.json').version;
+  assert.equal(sh('printf "%s" "$CN_TAG"'), 'v' + version);
+});

@@ -1,18 +1,18 @@
 # Minecraft Server Manager 简体中文版
 
-[上游英文说明](README.md) · [服务端配置](docs/README.md) · [备份与恢复](docs/backups.md)
+[项目首页](README.md) · [English](README.en.md) · [服务端配置](docs/README.md) · [备份与恢复](docs/backups.md)
 
 这是基于 [anefzaoui/minecraft-server-manager](https://github.com/anefzaoui/minecraft-server-manager) 的分支，沿用官方 [itzg/minecraft-server](https://github.com/itzg/docker-minecraft-server) 镜像。可在创建向导选择 LittleSkin，按地区选择下载源，也可以管理已有实例的额外环境变量。
 
 ## 使用 CN 镜像安装
 
-在装有 Docker 和 Compose 的 Linux 主机上运行以下命令安装固定版本。默认目录为 `/opt/msm`，监听 `0.0.0.0:25564`。请限制访问范围。只允许本机连接时，把最后的 `sudo bash` 改为 `sudo bash -s -- --bind 127.0.0.1`。
+在装有 Docker 和 Compose 的 Linux 主机上运行以下命令安装固定版本。默认目录为 `/opt/msm`，以下命令只监听 `127.0.0.1:25564`。如需远程访问，可使用 SSH 端口转发或指定受保护的局域网地址。省略 `--bind` 时脚本默认监听 `0.0.0.0:25564`。
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/QGlint/minecraft-server-manager-cn/v0.15.5/deploy/install.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/QGlint/minecraft-server-manager-cn/v0.15.5/deploy/install.sh | sudo bash -s -- --cn --bind 127.0.0.1
 ```
 
-脚本先拉取 `ghcr.io/qglint/minecraft-server-manager-cn:v0.15.5`。拉取失败时，依次尝试本机同标签镜像、校验 SHA-256 的对应架构发布包、从 GitHub 下载同一标签源码压缩包并用 Docker 构建。最后一步需要能访问 codeload、Node 基础镜像和 npm 仓库，无需 Git。若不希望本机构建，可在执行脚本时设置 `MSM_ALLOW_BUILD=0`。游戏容器仍然使用 itzg 镜像。SELinux 强制模式下脚本生成的 Compose 会对面板容器使用 `label=disable`，请只安装可信版本。
+`--cn` 在首次生成的 `.env` 中写入 `MSM_REGION=CN`、`MSM_LANGUAGE=zh-CN` 和 `MSM_DOWNLOAD_SOURCE=auto`，已有配置保持不变。脚本先拉取 `ghcr.io/qglint/minecraft-server-manager-cn:v0.15.5`。拉取失败时，依次尝试本机同标签镜像、校验 SHA-256 的对应架构发布包、从 GitHub 下载同一标签源码压缩包并用 Docker 构建。最后一步需要能访问 codeload、Node 基础镜像和 npm 仓库，无需 Git。若不希望本机构建，可在执行脚本时设置 `MSM_ALLOW_BUILD=0`。游戏容器仍然使用 itzg 镜像。SELinux 强制模式下脚本生成的 Compose 会对面板容器使用 `label=disable`，请只安装可信版本。
 
 ### 手动使用 Compose
 
@@ -83,16 +83,16 @@ docker compose -f docker-compose.yml -f compose.selinux.yml up -d
 
 打开「设置 → 下载源」。自动模式在地区为 CN 时优先使用 BMCLAPI，其他地区使用官方源。手动指定优先。镜像失败时尝试原站，429 限流会按 Retry-After 暂停该来源，未提供时默认等待一分钟。页面显示缓存占用、本次面板运行期间的最近回退和限流信息。
 
-| 资源                                  | 当前行为                                                                                                                                                                          |
-| ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Minecraft 版本清单、Fabric 加载器列表 | 按源缓存。镜像失败时回退官方。                                                                                                                                                    |
-| NeoForge、Forge 构建列表              | 镜像读取 Maven XML。官方 NeoForge 读取 JSON。Forge 推荐标签取自官方。                                                                                                             |
-| 固定版本原版服                        | 支持 1.18 至 1.29 和年份版本的正式版本号。核对版本 JSON 和服务端 JAR 的 SHA-1 后，以只读文件交给 itzg 的 CUSTOM 入口，保留原版系列及面板内的原版类型。                            |
-| 固定 Forge、NeoForge                  | 优先使用校验后的本地安装器，预取安装清单中有摘要且路径匹配的 Maven 依赖。NeoForge 26.1.2.116、26.3.0.119 和 26.4.0.28-beta 内置已核对的 SHA-256。其他版本需要能取得官方校验文件。 |
-| LittleSkin 和自定义认证               | 自动下载固定版本的 authlib-injector，使用发布方 SHA-256 校验。                                                                                                                    |
-| Fabric 服务端                         | 固定游戏版本时预取经校验的原版服务端文件，沿用 Fabric 官方启动器。自定义启动器和手工指定的游戏 JAR 保持原配置。                                                                   |
-| Quilt 加载器版本                      | 主接口失败时查询 Quilt 官方 Maven 元数据，安装器仍由 itzg 调用。                                                                                                                  |
-| 整合包和模组平台                      | 保留原站授权、版本固定和校验逻辑。单独安装 Modrinth、CurseForge 文件时按项目和版本查找已有文件，重新核对发布方摘要后复用。整合包内的依赖仍可能由第三方安装器直接访问原站。        |
+| 资源                                  | 当前行为                                                                                                                                                                                                                                                                 |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Minecraft 版本清单、Fabric 加载器列表 | 按源缓存。镜像失败时回退官方。                                                                                                                                                                                                                                           |
+| NeoForge、Forge 构建列表              | 镜像读取 Maven XML。官方 NeoForge 读取 JSON。Forge 推荐标签取自官方。                                                                                                                                                                                                    |
+| 固定版本原版服                        | 支持 1.18 至 1.29 和年份版本的正式版本号。核对版本 JSON 和服务端 JAR 的 SHA-1 后，以只读文件交给 itzg 的 CUSTOM 入口，保留原版系列及面板内的原版类型。                                                                                                                   |
+| 固定 Forge、NeoForge                  | 优先使用校验后的本地安装器，预取安装清单中有摘要且路径匹配的 Maven 依赖。NeoForge 26.1.2.116、26.3.0.119 和 26.4.0.28-beta 内置已核对的 SHA-256。国内模式下，其他版本先读取官方 SHA-1，无法获取时尝试从 CreeperHost Maven 取得 SHA-256。两者均失败时交由原生安装器处理。 |
+| LittleSkin 和自定义认证               | 自动下载固定版本的 authlib-injector，使用发布方 SHA-256 校验。                                                                                                                                                                                                           |
+| Fabric 服务端                         | 固定游戏版本时预取经校验的原版服务端文件，沿用 Fabric 官方启动器。自定义启动器和手工指定的游戏 JAR 保持原配置。                                                                                                                                                          |
+| Quilt 加载器版本                      | 主接口失败时查询 Quilt 官方 Maven 元数据，安装器仍由 itzg 调用。                                                                                                                                                                                                         |
+| 整合包和模组平台                      | 保留原站授权、版本固定和校验逻辑。单独安装 Modrinth、CurseForge 文件时按项目和版本查找已有文件，重新核对发布方摘要后复用。整合包内的依赖仍可能由第三方安装器直接访问原站。                                                                                               |
 
 点击启动后，容器先启动，再进行国内源下载与外置认证组件校验。面板将进度写入原有容器控制台，随后交给 itzg 启动脚本。已有容器需要重建一次才能使用此流程。拉取 Docker 镜像和创建时单独添加模组仍沿用面板原有流程。启动超过 10 分钟后，近期有已完成的下载或仍在写入模组文件时继续显示启动中。
 

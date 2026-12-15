@@ -9,6 +9,9 @@ its own dated entry.
 
 ## [0.15.5] - 2026-12-15
 
+- Add a Chinese project homepage and a `--cn` first-install preset. Keep existing environment files on upgrades.
+- Use CreeperHost Maven as a fallback for installer checksums in China mode, and for hash-pinned NeoForge dependencies.
+- Allow manifest-only catalog imports and keep smaller downloads moving while large mod files are in flight.
 - Preserve raw UTF-8 filenames across CDN redirects. Fetch the tail of large Modrinth packs early and check pinned dependencies while downloading the archive.
 - Reuse verified mod files across instances, support an optional digest mirror, and stage pinned CurseForge downloads for the image's native installer.
 - Inspect embedded override jars for client-only metadata and matching dedicated server crash evidence.

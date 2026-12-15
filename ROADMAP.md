@@ -3,7 +3,7 @@
 What's done in Minecraft Server Manager, what's being worked on, and what's been asked for. Each item links to its
 issue or pull request, where the details and the discussion are. Released changes are described in
 [CHANGELOG.md](CHANGELOG.md), and the known rough edges of features that already ship are in the README's
-[Status & areas that need work](README.md#status--areas-that-need-work). Bug reports and ideas are welcome in
+[Status & areas that need work](README.en.md#status--areas-that-need-work). Bug reports and ideas are welcome in
 [Issues](https://github.com/anefzaoui/minecraft-server-manager/issues), questions in
 [Discussions](https://github.com/anefzaoui/minecraft-server-manager/discussions).
 

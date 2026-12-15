@@ -6,9 +6,8 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/QGlint/minecraft-server-manager-cn/main/deploy/install.sh | sudo bash
 #
-# It is safe to run twice. A second run upgrades the panel to the newest image
-# and leaves your data, .env, and any edits to docker-compose.yml alone (the
-# previous compose file is kept as docker-compose.yml.bak when it changes).
+# A second run keeps your data and .env. If the generated Compose file changes,
+# the installer saves the previous file as docker-compose.yml.bak before replacing it.
 #
 # Every function below is pure or clearly marked as touching the system, so
 # test/deploy-install.test.js can source this file and exercise the logic
@@ -16,7 +15,7 @@
 
 set -euo pipefail
 
-INSTALL_SH_VERSION='1.1.1'
+INSTALL_SH_VERSION='1.2.0'
 CN_TAG='v0.15.5'
 CN_IMAGE='ghcr.io/qglint/minecraft-server-manager-cn'
 
@@ -29,6 +28,7 @@ BIND="${MSM_BIND:-0.0.0.0}"
 TAG="${MSM_TAG:-$CN_TAG}"
 IMAGE="${MSM_IMAGE:-$CN_IMAGE}"
 CONTAINER_NAME="${MSM_CONTAINER_NAME:-minecraft-server-manager}"
+CN_DEFAULTS=0
 SKIP_DOCKER=0
 NO_START=0
 ASSUME_YES=0
@@ -72,6 +72,7 @@ Options:
                       use 127.0.0.1 when a reverse proxy fronts the panel)
   --tag TAG           image tag, e.g. v0.14.0 (default: ${TAG})
   --image NAME        image without the tag (default: ${IMAGE})
+  --cn                initialize a new .env for China and Simplified Chinese
   --skip-docker       never install Docker, fail if it is missing
   --no-start          write the files but do not start the panel
   --health-timeout N  seconds to wait for the panel to answer (default: ${HEALTH_TIMEOUT})
@@ -127,6 +128,9 @@ render_env() {
 # absolute host path and must match the bind mount in docker-compose.yml.
 DATA_DIR_HOST=${dir}/data
 EOF
+  if [ "$CN_DEFAULTS" -eq 1 ]; then
+    printf '%s\n' 'MSM_REGION=CN' 'MSM_LANGUAGE=zh-CN' 'MSM_DOWNLOAD_SOURCE=auto'
+  fi
 }
 
 render_compose() {
@@ -135,9 +139,8 @@ render_compose() {
     security='    security_opt: ["label=disable"]'
   fi
   cat <<EOF
-# Written by the MSM installer ${INSTALL_SH_VERSION}. Edits survive an upgrade:
-# a later run keeps this file and saves its own version as docker-compose.yml.bak
-# only when the generated content would change.
+# Written by the MSM installer ${INSTALL_SH_VERSION}. A later run saves changes
+# to docker-compose.yml.bak before replacing this file.
 services:
   panel:
     image: ${image}:${tag}
@@ -489,6 +492,10 @@ parse_args() {
       --health-timeout)
         HEALTH_TIMEOUT="${2:-}"
         shift 2
+        ;;
+      --cn)
+        CN_DEFAULTS=1
+        shift
         ;;
       --skip-docker)
         SKIP_DOCKER=1

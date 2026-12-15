@@ -93,7 +93,7 @@ and access to the Docker socket is root-equivalent on the host. Anyone with admi
 panel can effectively run commands as root on that machine.
 
 So keep the panel on your LAN, behind a VPN, or behind a reverse proxy with TLS, and treat the admin
-login like SSH access. Don't put it on the open internet as is. The [Security](README.md#security)
+login like SSH access. Don't put it on the open internet as is. The [Security](README.en.md#security)
 section of the README and [SECURITY.md](SECURITY.md) have the details.
 
 AI-written code can look right and still be wrong, so I'd rather hear about a suspicious bit of code
