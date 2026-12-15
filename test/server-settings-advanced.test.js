@@ -43,7 +43,7 @@ test('settings tab renders the advanced catalog with the right exclusions', asyn
   for (const key of ['DIFFICULTY', 'PVP', 'MOTD']) {
     assert.doesNotMatch(r.text, new RegExp(`data-catalog-key="${key}"`), `${key} should be excluded`);
   }
-  for (const key of ['MAX_PLAYERS', 'ALLOW_FLIGHT', 'ONLINE_MODE', 'ENABLE_RCON']) {
+  for (const key of ['MAX_PLAYERS', 'ALLOW_FLIGHT', 'ENABLE_RCON']) {
     assert.match(r.text, new RegExp(`data-catalog-key="${key}"`), `${key} should be present`);
   }
   // Hidden catalog fields (panel-managed secrets) must never leak in either.
@@ -56,9 +56,9 @@ test('settings tab renders the advanced catalog with the right exclusions', asyn
   assert.doesNotMatch(r.text, /object Object/);
   // A real boolean default renders as a real value, not the broken placeholder.
   assert.match(r.text, /data-catalog-key="ENABLE_RCON"[^>]*data-catalog-default="true"/);
-  // ONLINE_MODE must default to TRUE (the itzg image's behaviour) so the
-  // checkbox agrees with what the container actually does when unset.
-  assert.match(r.text, /data-catalog-key="ONLINE_MODE"[^>]*data-catalog-default="true"/);
+  assert.doesNotMatch(r.text, /data-catalog-key="ONLINE_MODE"/);
+  assert.match(r.text, /id="game-auth-mode"/);
+  assert.match(r.text, /value="littleskin"/);
 });
 
 test('PATCH merges a changed catalog field over the existing env without clobbering it', async () => {

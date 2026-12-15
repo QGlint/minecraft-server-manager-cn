@@ -1,0 +1,12 @@
+<div id="game-auth" class="space-y-2">
+  <label for="game-auth-mode" class="label">Player authentication</label>
+  <select class="input" id="game-auth-mode" data-native autocomplete="off">
+    <option value="official">Microsoft / Mojang</option>
+    <option value="littleskin">LittleSkin</option>
+    <option value="custom">Custom Yggdrasil</option>
+    <option value="offline">Offline</option>
+  </select>
+  <input class="input hidden" type="url" id="game-auth-url" autocomplete="off" placeholder="https://example.org/api/yggdrasil" aria-label="Yggdrasil API">
+  <p class="help hidden" id="game-auth-external">Online verification stays enabled. Players must use the same authentication service. The panel installs authlib-injector automatically.</p>
+  <p class="help hidden text-danger" id="game-auth-warning">Anyone can join under any player name in offline mode.</p>
+</div>

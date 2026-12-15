@@ -38,7 +38,11 @@ function stubRegistries() {
         { version: '0.17.2', stable: true },
         { version: '0.16.14', stable: true },
       ]),
-    [MOJANG_URL]: () => Response.json({ latest: { release: '1.20.1', snapshot: '1.20.1' }, versions: [] }),
+    [MOJANG_URL]: () =>
+      Response.json({
+        latest: { release: '1.20.1', snapshot: '1.20.1' },
+        versions: [{ id: '1.20.1', type: 'release' }],
+      }),
   };
   globalThis.fetch = async (input, init) => {
     const url = String(input);

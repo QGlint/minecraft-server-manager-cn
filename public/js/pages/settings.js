@@ -1,3 +1,4 @@
+import { parseExtra } from '../lib/extraEnv.js';
 // Settings page: API key save/test + localization + users CRUD + backup retention.
 import { toast } from '../lib/toast.js';
 import { friendlyError } from '../lib/errors.js';
@@ -48,6 +49,27 @@ function init() {
       }
     });
   });
+
+  const defaults = document.getElementById('instance-env');
+  if (defaults) {
+    const save = document.getElementById('instance-env-save');
+    fetch('/api/settings/instance-env', { headers: { Accept: 'application/json' } })
+      .then((r) => r.json())
+      .then(({ env }) => {
+        defaults.value = Object.entries(env)
+          .map(([k, v]) => k + '=' + v)
+          .join('\n');
+        save.disabled = false;
+      })
+      .catch(() => toast('Could not load defaults.', { kind: 'error' }));
+    save.addEventListener('click', async () => {
+      try {
+        if (await post('/api/settings/instance-env', { env: parseExtra(defaults.value) })) toast('Defaults saved.');
+      } catch (err) {
+        toast(err.message, { kind: 'error' });
+      }
+    });
+  }
 
   const source = document.getElementById('download-source');
   if (source) {

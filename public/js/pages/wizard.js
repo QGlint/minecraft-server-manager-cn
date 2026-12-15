@@ -1,3 +1,5 @@
+import { parseExtra } from '../lib/extraEnv.js';
+import { initGameAuth } from '../lib/gameAuth.js';
 // Create-server wizard. TWO independent controls:
 //   SOURCE TABS  - Vanilla | From mods | From modpack | From blueprint
 //   SIMPLE/ADVANCED - whether the full itzg catalog (#wz-advanced) renders
@@ -69,6 +71,7 @@ function init() {
   if (advPanel) wireCatalogConflicts(advPanel, { toast });
 
   let sourceTab = 'vanilla';
+  const readGameAuth = initGameAuth();
   let detail = 'simple';
   // From-mods sub-mode + the loader/version chosen by the Auto-detect solver.
   let modsMode = 'browse';
@@ -94,6 +97,7 @@ function init() {
     // Advanced env applies to vanilla, from-mods AND pack servers (extra env is
     // honored by the image); a blueprint owns its env, so hide it there.
     const allowAdvanced = sourceTab !== 'blueprint';
+    document.getElementById('wz-auth')?.classList.toggle('hidden', !allowAdvanced);
     detailToggleEl?.classList.toggle('hidden', !allowAdvanced);
     advPanel?.classList.toggle('hidden', !(allowAdvanced && detail === 'advanced'));
     if (advSwitch) advSwitch.checked = detail === 'advanced';
@@ -198,10 +202,7 @@ function init() {
       }
     });
     const extra = document.getElementById('wz-extra-env')?.value || '';
-    for (const line of extra.split(/\r?\n/)) {
-      const m = /^([A-Z][A-Z0-9_]*)=(.*)$/.exec(line.trim());
-      if (m) env[m[1]] = m[2];
-    }
+    Object.assign(env, parseExtra(extra));
     return env;
   }
   window.__wzCollectAdvancedEnv = collectAdvancedEnv;
@@ -218,6 +219,7 @@ function init() {
         ? { SEED: document.getElementById('wz-seed').value.trim() }
         : {}),
       ...collectAdvancedEnv(),
+      ...readGameAuth(),
     };
   }
 
@@ -279,6 +281,14 @@ function init() {
       toast('Give the server a name first.', { kind: 'error' });
       document.getElementById('wz-name').focus();
       return;
+    }
+    if (sourceTab !== 'blueprint') {
+      try {
+        collectAdvancedEnv();
+      } catch (err) {
+        toast(err.message, { kind: 'error' });
+        return;
+      }
     }
     // Busy for the WHOLE flow: dismissing a progress modal used to leave this
     // button clickable while the create still ran - duplicate servers.

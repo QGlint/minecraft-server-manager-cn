@@ -1,3 +1,5 @@
+import { initExtraEnv } from '../lib/extraEnv.js';
+import { initGameAuth } from '../lib/gameAuth.js';
 // Server Settings tab: collect fields, PATCH the server, surface recreate flag,
 // live heap/container headroom feedback, blueprint export/clone, icon upload.
 import { toast } from '../lib/toast.js';
@@ -97,7 +99,13 @@ function init(serverId) {
   // What every field read when the page loaded: Save sends only what differs
   // from it. Taken before the conflict check below, so a pair it turns off on
   // load (and says so) is saved like any other change.
+  const readGameAuth = initGameAuth(parseSettingsEnv());
   const initialEnvFields = readEnvFields();
+  const mergeExtra = initExtraEnv(
+    document.getElementById('st-extra-env'),
+    parseSettingsEnv(),
+    Object.keys(initialEnvFields)
+  );
   if (advPanel) wireCatalogConflicts(advPanel, { toast });
 
   function parseSettingsEnv() {
@@ -112,6 +120,7 @@ function init(serverId) {
   // stand for. An emptied field reads as '' (its key is removed on save).
   function readEnvFields() {
     const out = {};
+    for (const [key, value] of Object.entries(readGameAuth())) out[key] = { type: 'text', value };
     if (motdInput) out.MOTD = { type: 'text', value: toSectionCodes(motdInput.value) };
     for (const el of catalogControls) {
       out[el.dataset.catalogKey] =
@@ -667,7 +676,15 @@ function init(serverId) {
     // key, which puts that setting back to its default.
     {
       const { env, changed: envChanged } = mergeEnvChanges(parseSettingsEnv(), initialEnvFields, readEnvFields());
-      if (envChanged.length) body.env = env;
+      try {
+        if (mergeExtra(env) || envChanged.length) {
+          body.env = env;
+          body.previousEnv = parseSettingsEnv();
+        }
+      } catch (err) {
+        toast(err.message, { kind: 'error' });
+        return;
+      }
     }
     const restore = setBusy(saveBtn, 'Saving…');
     try {

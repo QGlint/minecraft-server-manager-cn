@@ -21,6 +21,7 @@ const images = require('../docker/images');
 const { fetchLogs } = require('../docker/logs');
 const dockerSpec = require('./dockerSpec');
 const settings = require('./settings');
+const gameAuth = require('./gameAuth');
 const { withSaveLock } = require('./serverLocks');
 const logger = require('../logger')(path.basename(__filename));
 const { serializeError } = require('../utils/logSanitize');
@@ -152,7 +153,7 @@ function assembleEnv(server) {
     env.UID = String(ids.uid);
     env.GID = String(ids.gid);
   }
-  return env;
+  return gameAuth.apply(env);
 }
 
 /**
@@ -203,7 +204,7 @@ function previewCreateSpec(input) {
   const javaTag = input.javaTag || pickJavaTag(input.mcVersion || 'LATEST', input.type || 'VANILLA');
   const image = images.imageRef(javaTag);
   const defaults = settings.getDefaults();
-  const env = { ...(input.env || {}) };
+  const env = gameAuth.apply({ ...settings.get('instanceEnvDefaults', {}), ...input.env });
   env.EULA = 'TRUE';
   env.TYPE = input.type || 'VANILLA';
   if (input.mcVersion && input.mcVersion !== 'LATEST') env.VERSION = input.mcVersion;
@@ -287,7 +288,8 @@ function createServer(input, opts = {}) {
 async function createServerImpl(input, { actor = 'system', start = false, onProgress = () => {}, javaTagHint } = {}) {
   // Fail fast instead of shipping a crash-looping container: anything
   // CurseForge needs the API key present in the panel's store.
-  const inputEnv = input.env || {};
+  const inputEnv = { ...settings.get('instanceEnvDefaults', {}), ...input.env };
+  gameAuth.validateEnv(inputEnv);
   const wantsCurseforge =
     input.type === 'AUTO_CURSEFORGE' ||
     inputEnv.CF_SLUG ||
@@ -350,7 +352,7 @@ async function createServerImpl(input, { actor = 'system', start = false, onProg
       input.type,
       input.mcVersion || 'LATEST',
       input.javaTag || '',
-      JSON.stringify(input.env || {}),
+      JSON.stringify(inputEnv),
       ports.game,
       ports.rcon,
       input.portQuery || null,
@@ -395,7 +397,7 @@ async function createServerImpl(input, { actor = 'system', start = false, onProg
       resources: { memoryMb: server.container_memory_mb, swapMb: server.container_swap_mb, cpus: server.cpus },
       containerName: server.containerName,
       networkName: server.networkName,
-      extraBinds: server.extraBinds,
+      extraBinds: [...(server.extraBinds || []), ...(await gameAuth.prepare(server.env))],
     });
     db.run('UPDATE servers SET container_id = ? WHERE id = ?', containerId, id);
   } catch (err) {
@@ -586,6 +588,7 @@ const killServer = guardOp('kill', killServerImpl);
 /** Recreate: remove + create with current env/resources. Applies pending changes. */
 async function recreateServerImpl(id, { actor = 'system', quiet = false } = {}) {
   const server = mustGet(id);
+  const authBinds = await gameAuth.prepare(server.env);
   await ensureOwnership(id);
   const info = await containers.inspectStatus(id);
   const wasRunning = info.exists && ['running', 'starting', 'unhealthy'].includes(info.status);
@@ -600,7 +603,7 @@ async function recreateServerImpl(id, { actor = 'system', quiet = false } = {}) 
     });
   }
   await containers.removeContainer(id);
-  await buildContainer(server, { game: server.port_game, rcon: server.port_rcon });
+  await buildContainer(server, { game: server.port_game, rcon: server.port_rcon }, authBinds);
   clearPendingRecreate(server);
   if (!quiet)
     recordEvent({
@@ -619,7 +622,7 @@ async function recreateServerImpl(id, { actor = 'system', quiet = false } = {}) 
  * @param {object} server a server row (getServer)
  * @param {{ game: number, rcon: number }} ports host game + RCON ports
  */
-async function buildContainer(server, ports) {
+async function buildContainer(server, ports, authBinds = null) {
   const id = server.id;
   const image = resolveImage(server);
   await images.ensureImage(image);
@@ -633,7 +636,7 @@ async function buildContainer(server, ports) {
     resources: { memoryMb: server.container_memory_mb, swapMb: server.container_swap_mb, cpus: server.cpus },
     containerName: server.containerName,
     networkName: server.networkName,
-    extraBinds: server.extraBinds,
+    extraBinds: [...(server.extraBinds || []), ...(authBinds || (await gameAuth.prepare(server.env)))],
   };
   let containerId;
   try {
@@ -744,6 +747,9 @@ function updateServer(id, changes, { actor = 'system' } = {}) {
     assertInitHeapFits(changes.env || before.env, changes.heapMb ?? before.heap_mb);
   }
   if (changes.env) {
+    if (changes.previousEnv && !require('node:util').isDeepStrictEqual(changes.previousEnv, before.env))
+      throw httpError(409, 'Settings changed elsewhere. Reload before saving.');
+    gameAuth.validateEnv(changes.env);
     // The type column is not editable here, so the pinning check runs against
     // the server's existing type with the incoming env (issue #22).
     require('./packPins').assertPinnedPackEnv(before.type, changes.env);
@@ -1383,6 +1389,13 @@ function writeServerProperties(serverId, content, { actor = 'system' } = {}) {
   const oldProps = parseProperties(oldText);
   const newProps = parseProperties(content);
   const changed = [...newProps.keys()].filter((key) => newProps.get(key) !== oldProps.get(key));
+  const mode = getServer(serverId).env.MSM_AUTH_MODE;
+  if (
+    mode &&
+    newProps.get('online-mode') !== oldProps.get('online-mode') &&
+    newProps.get('online-mode') !== String(mode !== 'offline')
+  )
+    throw httpError(409, 'Change player authentication in Configuration first.');
   fs.mkdirSync(dataPath('servers', serverId), { recursive: true });
   const tmp = dataPath('servers', serverId, 'server.properties.tmp');
   fs.writeFileSync(tmp, content);

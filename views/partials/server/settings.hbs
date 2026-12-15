@@ -18,6 +18,7 @@
         <div class="console mt-2 py-2 text-sm" id="st-motd-preview"></div>
         <p class="help">Applies on the next restart.</p>
       </div>
+      {{#if perms.settings}}{{> game-auth}}{{/if}}
       {{! Both pickers use ONE selection language: aria-pressed + the theme-aware
           .swatch ring (the old white ring was invisible on the light theme, and
           the icon picker used a different green-border treatment one row over).
@@ -239,6 +240,13 @@
       {{{icon 'info' 'size-3.5 mt-0.5 shrink-0'}}}
       <div>Every environment variable this server's image supports, taken straight from its documentation. It's the same list as the create wizard's Advanced mode, pre-filled with what's currently set. Leave a field empty to use that variable's default; only values you change are sent. Takes effect after the container is rebuilt.</div>
     </div>
+    {{#if perms.settings}}
+      <details class="card p-4">
+        <summary class="cursor-pointer font-semibold">Extra Environment Variables</summary>
+        <textarea class="input mt-3 font-mono text-xs" id="st-extra-env" rows="5" spellcheck="false" autocomplete="off" placeholder="KEY=value"></textarea>
+        <p class="help">One KEY=value per line. Remove a line to unset it. Dedicated controls and multiline values are kept separately. Do not enter secrets.</p>
+      </details>
+    {{/if}}
     {{#each advancedSections}}
       <details class="card group">
         <summary class="flex cursor-pointer items-center gap-2.5 p-4 font-semibold marker:content-none">

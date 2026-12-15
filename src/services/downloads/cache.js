@@ -1,0 +1,84 @@
+'use strict';
+
+const { createHash, randomUUID } = require('node:crypto');
+const fs = require('node:fs');
+const fsp = require('node:fs/promises');
+const { pipeline } = require('node:stream/promises');
+const { Readable, Transform } = require('node:stream');
+const { setTimeout: delay } = require('node:timers/promises');
+const { dataPath, safeJoin } = require('../../storage/pathGuard');
+const { toHostPath } = require('../../docker/hostPath');
+const sources = require('./sources');
+const httpError = require('../../utils/httpError');
+
+function cacheDir() {
+  const name = process.env.MSM_CACHE_DIR || 'downloads';
+  if (!/^[a-zA-Z0-9_-]+$/.test(name)) throw httpError(400, 'Choose a cache directory name under DATA_DIR.');
+  return dataPath('cache', name);
+}
+
+async function valid(file, digest) {
+  try {
+    const hash = createHash(digest.length === 40 ? 'sha1' : 'sha256');
+    for await (const chunk of fs.createReadStream(file)) hash.update(chunk);
+    return hash.digest('hex') === digest;
+  } catch (err) {
+    if (err.code === 'ENOENT') return false;
+    throw err;
+  }
+}
+
+// Callers supply the published digest. Only a complete, verified file becomes visible.
+async function artifact({ url, mirrorPath, digest, limit, source = sources.policy(), onProgress = (_bytes) => {} }) {
+  if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(digest)) throw httpError(502, 'Missing or invalid file digest');
+  const dir = cacheDir();
+  await fsp.mkdir(dir, { recursive: true });
+  const file = safeJoin(dir, digest + '.jar');
+  return sources.singleFlight(file, async () => {
+    if (await valid(file, digest)) return file;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await sources.request(
+          url,
+          { source, mirrorPath, guarded: true, timeout: limit > 32000000 ? 120000 : 25000 },
+          async (res) => {
+            const tmp = safeJoin(dir, randomUUID() + '.part');
+            let received = 0;
+            const hash = createHash(digest.length === 40 ? 'sha1' : 'sha256');
+            const meter = new Transform({
+              transform(chunk, encoding, done) {
+                received += chunk.length;
+                if (received > limit) return done(httpError(413, 'Download exceeds size limit'));
+                hash.update(chunk);
+                onProgress(received);
+                done(null, chunk);
+              },
+            });
+            try {
+              await pipeline(
+                Readable.fromWeb(res.body),
+                meter,
+                fs.createWriteStream(tmp, { flags: 'wx', mode: 0o644 })
+              );
+              if (hash.digest('hex') !== digest) throw httpError(502, 'Download checksum mismatch');
+              await fsp.rename(tmp, file);
+              return file;
+            } finally {
+              await fsp.rm(tmp, { force: true });
+            }
+          }
+        );
+      } catch (err) {
+        if (attempt || !['ECONNRESET', 'ETIMEDOUT', 'EAI_AGAIN', 'ERR_STREAM_PREMATURE_CLOSE'].includes(err.code))
+          throw err;
+        await delay(1000 + Math.random() * 1000);
+      }
+    }
+  });
+}
+
+function bind(file, containerPath) {
+  return { hostPath: toHostPath(file), containerPath, mode: 'ro' };
+}
+
+module.exports = { artifact, bind, valid, cacheDir };

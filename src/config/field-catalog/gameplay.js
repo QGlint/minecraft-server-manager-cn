@@ -87,6 +87,7 @@ module.exports = [
   },
   {
     key: 'ONLINE_MODE',
+    hidden: true, // The basic authentication selector owns this property.
     scope: 'env',
     prop: 'online-mode',
     label: 'Online mode (Mojang auth)',

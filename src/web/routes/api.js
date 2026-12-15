@@ -162,6 +162,7 @@ router.patch(
         autoStart: z.coerce.boolean().optional(),
         autoRestart: z.coerce.boolean().optional(),
         env: z.record(z.string(), z.string()).optional(),
+        previousEnv: z.record(z.string(), z.string()).optional(),
         ...dockerOverridesSchema,
       })
       .refine((v) => !v.containerMemoryMb || !v.heapMb || v.containerMemoryMb > v.heapMb, {
@@ -610,6 +611,31 @@ router.post(
 );
 
 // ---- Localization: timezone + country (auto-detected from the host by default) ----
+router.get('/settings/instance-env', requireRoleKeys('admin'), (req, res) => {
+  res.json({ ok: true, env: settingsService.get('instanceEnvDefaults', {}) });
+});
+router.post(
+  '/settings/instance-env',
+  requireRoleKeys('admin'),
+  asyncHandler(async (req, res) => {
+    const { env } = z.object({ env: z.record(z.string(), z.string().max(8192)) }).parse(req.body);
+    require('../../services/gameAuth').validateEnv(env);
+    if (
+      Object.keys(env).some((key) =>
+        /TOKEN|SECRET|PASSWORD|KEY|^MSM_|^(EULA|TYPE|VERSION|MEMORY|ONLINE_MODE|ENABLE_RCON|SERVER_PORT|RCON_PORT|QUERY_PORT|UID|GID)$|^LOAD_ENV_FROM_/i.test(
+          key
+        )
+      )
+    )
+      throw require('../../utils/httpError')(
+        400,
+        'Use non-secret environment defaults only. Panel-managed keys are reserved.'
+      );
+    settingsService.set('instanceEnvDefaults', env);
+    res.json({ ok: true });
+  })
+);
+
 const downloadSources = require('../../services/downloads/sources');
 router.get('/settings/downloads', requireRoleKeys('admin'), (req, res) => {
   const { mode, base, mirror } = downloadSources.policy();
