@@ -720,6 +720,19 @@ function assertInitHeapFits(env, heapMb) {
 /** Update config fields; computes a diff event and flags recreate needs. */
 function updateServer(id, changes, { actor = 'system' } = {}) {
   const before = mustGet(id);
+  const prev = changes.previousResources;
+  if (
+    prev &&
+    (prev.cpus !== before.cpus ||
+      prev.heapMb !== before.heap_mb ||
+      prev.containerMemoryMb !== before.container_memory_mb)
+  )
+    throw httpError(409, 'Settings changed elsewhere. Reload before saving.');
+  if (
+    (changes.heapMb !== undefined || changes.containerMemoryMb !== undefined) &&
+    (changes.heapMb ?? before.heap_mb) >= (changes.containerMemoryMb ?? before.container_memory_mb)
+  )
+    throw httpError(400, 'Container memory limit must be higher than the Java heap.');
   const columns = {
     name: 'display_name',
     description: 'description',

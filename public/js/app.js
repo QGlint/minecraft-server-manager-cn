@@ -19,11 +19,12 @@ import './lib/avatar.js';
 // Expose for inline handlers and future page scripts.
 window.CD = { toast, openModal, confirmDialog, setBusy, withBusy };
 
-document.querySelector('[data-language]')?.addEventListener('change', (event) => {
-  const lang = event.target.value;
-  document.cookie = 'msm-language=' + lang + '; Path=/; SameSite=Lax; Max-Age=' + (lang === 'auto' ? 0 : 31536000);
-  location.reload();
-});
+for (const picker of document.querySelectorAll('[data-language]'))
+  picker.addEventListener('change', (event) => {
+    const lang = event.target.value;
+    document.cookie = 'msm-language=' + lang + '; Path=/; SameSite=Lax; Max-Age=' + (lang === 'auto' ? 0 : 31536000);
+    location.reload();
+  });
 
 // ---- Custom selects everywhere ----
 enhanceAll();
@@ -484,10 +485,11 @@ document.addEventListener('click', async (e) => {
 // running their own redundant interval against the same endpoint.
 (() => {
   const els = () => document.querySelectorAll('[data-status-detail]');
-  if (!els().length) return;
+  const resources = document.getElementById('resource-panel');
+  if (!resources && !els().length) return;
   async function tick() {
     try {
-      const res = await fetch('/api/servers/live');
+      const res = await fetch(resources ? '/api/servers/live?host=1' : '/api/servers/live');
       const data = await res.json();
       if (data.ok) {
         for (const el of els()) {
@@ -504,5 +506,5 @@ document.addEventListener('click', async (e) => {
     }
     setTimeout(tick, 8000);
   }
-  setTimeout(tick, 8000);
+  setTimeout(tick, resources ? 1200 : 8000);
 })();

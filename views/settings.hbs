@@ -29,6 +29,10 @@
 
   {{#> settings/card heading="Panel"}}
     <div class="space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div><span class="label">Language</span><p class="help">Applies to this browser. Automatic follows the panel region.</p></div>
+        {{> language}}
+      </div>
       <div>
         <label class="label" for="set-domain">Public domain</label>
         <div class="flex flex-wrap gap-2">

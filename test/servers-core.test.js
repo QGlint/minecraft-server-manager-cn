@@ -20,6 +20,8 @@ test.after(async () => {
 
 test('updateServer flags a recreate when memory/version/java fields change', async () => {
   const id = app.seedServer('srv_gr1');
+  // The default test container is only 1536 MiB. Fit the larger heap before testing the recreate flag.
+  db.run('UPDATE servers SET container_memory_mb = 3072 WHERE id = ?', id);
   const res = servers.updateServer(id, { heapMb: 2048, mcVersion: '1.21' }, { actor: 'tester' });
   assert.equal(res.needsRecreate, true);
   assert.equal(servers.getServer(id).heap_mb, 2048);

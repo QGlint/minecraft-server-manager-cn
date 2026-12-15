@@ -321,6 +321,18 @@ async function renderServerList(req, res, next, { page }) {
       .filter(Boolean);
     const sort = DASH_SORTS[req.query.sort] ? String(req.query.sort) : 'status';
     servers.sort(DASH_SORTS[sort]);
+    if (page === 'resources') {
+      for (const server of servers) {
+        server.editResources = permissions.can(req.user, server.id, 'settings');
+        server.applyResources = server.editResources && permissions.can(req.user, server.id, 'power');
+      }
+      return res.render('resources', {
+        title: 'Resources',
+        active: page,
+        servers,
+        host: req.user.role === 'admin' ? require('../../services/hostUsage').snapshot() : null,
+      });
+    }
     const context = {
       title: page === 'servers' ? 'Servers' : 'Dashboard',
       active: page,
@@ -354,6 +366,7 @@ async function renderServerList(req, res, next, { page }) {
 
 router.get('/', (req, res, next) => renderServerList(req, res, next, { page: 'dashboard' }));
 router.get('/servers', (req, res, next) => renderServerList(req, res, next, { page: 'servers' }));
+router.get('/resources', (req, res, next) => renderServerList(req, res, next, { page: 'resources' }));
 
 router.get('/servers/new', async (req, res) => {
   let versions = [];

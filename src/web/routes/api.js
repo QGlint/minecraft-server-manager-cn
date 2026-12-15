@@ -163,6 +163,7 @@ router.patch(
         autoRestart: z.coerce.boolean().optional(),
         env: z.record(z.string(), z.string()).optional(),
         previousEnv: z.record(z.string(), z.string()).optional(),
+        previousResources: z.object({ heapMb: z.number(), containerMemoryMb: z.number(), cpus: z.number() }).optional(),
         ...dockerOverridesSchema,
       })
       .refine((v) => !v.containerMemoryMb || !v.heapMb || v.containerMemoryMb > v.heapMb, {
@@ -328,7 +329,9 @@ router.get('/servers/live', (req, res) => {
       phase: liveCache.statusDetail(e),
     };
   }
-  res.json({ ok: true, servers: out });
+  const host =
+    req.query.host === '1' && req.user.role === 'admin' ? require('../../services/hostUsage').snapshot() : undefined;
+  res.json({ ok: true, servers: out, host });
 });
 
 // One place to answer "is anything wrong right now?" - for the operator and for

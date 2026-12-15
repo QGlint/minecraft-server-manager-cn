@@ -1,0 +1,79 @@
+{{> page-header heading="Resources" sub="Live usage and resource limits for your servers."}}
+<div id="resource-panel" class="space-y-5">
+  <div class="grid grid-cols-2 gap-3 {{#if host}}xl:grid-cols-4{{/if}}">
+    {{#if host}}
+      <section class="card min-w-0 p-4" data-summary="hostCpu">
+        <h3 class="eyebrow">Host CPU</h3>
+        <div class="my-2 text-2xl font-bold tabular-nums" data-value>—</div>
+        <div class="meter"><div class="bg-sky-500 h-full" data-bar></div></div>
+        <p class="help">{{host.cores}} <span>logical cores</span></p>
+      </section>
+      <section class="card min-w-0 p-4" data-summary="hostRam">
+        <h3 class="eyebrow">Host memory</h3>
+        <div class="my-2 text-2xl font-bold tabular-nums" data-value>—</div>
+        <div class="meter"><div class="bg-sky-500 h-full" data-bar></div></div>
+        <p class="help" data-detail></p>
+      </section>
+    {{/if}}
+    <section class="card min-w-0 p-4" data-summary="gameCpu">
+      <h3 class="eyebrow">Game CPU</h3>
+      <div class="my-2 text-2xl font-bold tabular-nums" data-value>—</div>
+      {{#if host}}<div class="meter"><div class="bg-grass-500 h-full" data-bar></div></div>{{/if}}
+      <p class="help">100% equals one core.</p>
+    </section>
+    <section class="card min-w-0 p-4" data-summary="gameRam">
+      <h3 class="eyebrow">Game memory</h3>
+      <div class="my-2 text-2xl font-bold tabular-nums" data-value>—</div>
+      {{#if host}}<div class="meter"><div class="bg-grass-500 h-full" data-bar></div></div>{{/if}}
+      <p class="help"><span data-players>—</span> <span>players online</span></p>
+    </section>
+  </div>
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div><h3 class="font-semibold">Server allocations</h3>
+      <p class="help">Set CPU to 0 for unlimited cores. Save first, then rebuild each container to apply changes.</p>
+      <p class="help"><span>Configured memory limits</span> <strong data-planned></strong> <span class="text-warn hidden" data-warning>Combined limits exceed host memory.</span></p>
+    </div>
+    <div class="flex flex-wrap items-center gap-3">
+      <span class="text-xs text-ink-faint" data-updated></span>
+      <button type="button" class="btn btn-primary btn-sm" data-save-all disabled>Save changes</button>
+    </div>
+  </div>
+  <div class="space-y-3">
+    {{#each servers}}
+      <form data-resource="{{id}}" data-state="{{status}}" data-cpu="{{stats.cpuPct}}" data-memory="{{stats.memUsedMb}}" data-online="{{players.online}}" class="card p-4">
+        <div class="grid gap-4 xl:grid-cols-[minmax(11rem,1fr)_minmax(14rem,1fr)_minmax(21rem,1.6fr)] xl:items-center">
+          <div class="flex items-center gap-3 min-w-0">
+            <img src="{{iconSrc icon}}" alt="" class="size-10 rounded-md" data-fallback-icon="/icons/servers/grass.svg">
+            <div class="min-w-0">
+              <a class="block truncate font-semibold hover:underline" href="/servers/{{id}}">{{name}}</a>
+              <div class="text-xs text-ink-faint"><span data-status>{{statusLabel status}}</span> · {{mcVersion}}</div>
+              <p data-status-detail="{{id}}" class="truncate text-xs text-ink-faint"></p>
+            </div>
+          </div>
+          <div class="space-y-2 text-xs tabular-nums">
+            <div class="flex justify-between"><span>CPU</span><span data-current-cpu>—</span></div>
+            <div class="meter"><div data-cpu-bar class="h-full bg-grass-500"></div></div>
+            <div class="flex justify-between"><span>Memory</span><span data-current-ram>—</span></div>
+            <div class="meter"><div data-ram-bar class="h-full bg-sky-500"></div></div>
+          </div>
+          <fieldset class="grid min-w-0 gap-2 sm:grid-cols-3" {{#unless editResources}}disabled{{/unless}}>
+            <label class="min-w-0"><span class="label">CPU cores</span><input name="cpus" class="input w-full" type="number" min="0" max="128" step="any" value="{{resources.cpus}}" required></label>
+            <label class="min-w-0"><span class="label">Heap (MiB)</span><input name="heapMb" class="input w-full" type="number" min="512" max="262144" value="{{resources.heapMb}}" required></label>
+            <label class="min-w-0"><span class="label">Limit (MiB)</span><input name="containerMemoryMb" class="input w-full" type="number" min="1024" max="524288" value="{{resources.containerMemoryMb}}" required></label>
+          </fieldset>
+        </div>
+        {{#if editResources}}
+          <div class="mt-3 flex flex-wrap items-center justify-end gap-2">
+            <span role="status" class="mr-auto text-xs text-danger" data-error></span>
+            <span class="text-xs text-ink-faint" data-updated-row></span>
+            <span class="badge badge-warn {{#unless pendingRecreate}}hidden{{/unless}}" data-pending>Rebuild required</span>
+            {{#if applyResources}}<button type="button" data-rebuild class="btn btn-ghost btn-sm {{#unless pendingRecreate}}hidden{{/unless}}">Rebuild Container</button>{{/if}}
+            <button type="submit" class="btn btn-sm" disabled>Save</button>
+          </div>
+        {{/if}}
+      </form>
+    {{else}}<p class="card p-6 text-ink-faint">No servers yet.</p>{{/each}}
+  </div>
+</div>
+<script type="application/json" id="resource-host">{{jsonScript host}}</script>
+<script type="module" src="/js/pages/resources.js"></script>
