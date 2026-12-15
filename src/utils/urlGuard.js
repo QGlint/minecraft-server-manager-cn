@@ -234,14 +234,16 @@ function pinnedRequest(u, address, options = {}) {
  * caller's choice) rejects any redirect instead of following it.
  */
 async function safeFetch(rawUrl, options = {}) {
-  const { allowPrivate = false, maxRedirects = MAX_REDIRECTS, ...requestOptions } = options;
+  const { allowPrivate = false, maxRedirects = MAX_REDIRECTS, httpsOnly = false, ...requestOptions } = options;
   let current = String(rawUrl);
   for (let hop = 0; hop <= maxRedirects; hop++) {
     const { u, host } = parseHttpUrl(current);
+    if (httpsOnly && u.protocol !== 'https:') throw httpError(400, 'HTTPS required');
     const addrs = await resolveValidated(host, { allowPrivate });
     const res = await pinnedRequest(u, addrs[0], requestOptions);
     const location = res.status >= 300 && res.status < 400 ? res.headers.get('location') : null;
     if (!location) return res;
+    await res.body.cancel();
     current = new URL(location, current).toString();
   }
   throw httpError(502, `Too many redirects (more than ${maxRedirects})`);

@@ -1,0 +1,100 @@
+'use strict';
+
+const { createHash } = require('node:crypto');
+const settings = require('../settings');
+const guard = require('../../utils/urlGuard');
+const httpError = require('../../utils/httpError');
+const logger = require('../../logger')('downloads');
+
+const BMCL = 'https://bmclapi2.bangbang93.com';
+const pending = new Map();
+const cooldown = new Map();
+
+function validateSource(mode, base = '') {
+  if (!['auto', 'official', 'bmclapi', 'custom'].includes(mode)) throw httpError(400, 'Unknown download source');
+  if (mode !== 'custom') return { mode, base: '' };
+  const url = URL.parse(base);
+  if (!url || url.protocol !== 'https:' || url.username || url.password || url.search || url.hash)
+    throw httpError(400, 'Enter an HTTPS mirror URL without credentials, query or fragment.');
+  return { mode, base: url.href.replace(/\/+$/, '') };
+}
+
+function policy() {
+  const saved = settings.get('downloadSource');
+  const { mode, base } = saved || validateSource(process.env.MSM_DOWNLOAD_SOURCE || 'auto', process.env.MSM_MIRROR_URL);
+  const domestic = mode === 'bmclapi' || (mode === 'auto' && settings.getCountry() === 'CN');
+  const mirror = domestic ? BMCL : mode === 'custom' ? base : '';
+  const suffix = mirror ? ':' + createHash('sha256').update(mirror).digest('hex').slice(0, 16) : '';
+  return { mode, base, mirror, suffix, domestic };
+}
+
+function singleFlight(key, fn) {
+  if (!pending.has(key))
+    pending.set(
+      key,
+      Promise.resolve()
+        .then(fn)
+        .finally(() => pending.delete(key))
+    );
+  return pending.get(key);
+}
+
+function retryDelay(value) {
+  const delay = /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value) - Date.now();
+  return Number.isFinite(delay) ? Math.max(1000, delay) : 60000;
+}
+
+// Only mapped public resources can reach a mirror. Never forward platform credentials.
+async function request(
+  url,
+  { mirrorPath = '', source = policy(), headers = {}, timeout = 10000, guarded = false } = {},
+  consume
+) {
+  const candidates = mirrorPath && source.mirror ? [source.mirror + mirrorPath, url] : [url];
+  let failure;
+  for (const target of candidates) {
+    const mirror = target !== url;
+    const host = new URL(target).host;
+    if (cooldown.get(host) > Date.now()) {
+      failure = httpError(503, 'Download source is cooling down: ' + host);
+      continue;
+    }
+    const opts = {
+      headers: { 'User-Agent': 'MinecraftServerManager/0.15 (self-hosted)', ...(mirror ? {} : headers) },
+      signal: AbortSignal.timeout(timeout),
+    };
+    try {
+      const res =
+        mirror || guarded ? await guard.safeFetch(target, { ...opts, httpsOnly: true }) : await fetch(target, opts);
+      if (!res.ok) {
+        const retry = res.headers.get('retry-after');
+        if (res.status === 429 || (res.status === 503 && retry)) cooldown.set(host, Date.now() + retryDelay(retry));
+        await res.body?.cancel();
+        throw httpError(502, 'HTTP ' + res.status + ' from ' + host);
+      }
+      return await consume(res, mirror);
+    } catch (err) {
+      failure = err;
+      if (mirror)
+        logger.warn('Mirror request failed, trying upstream.', {
+          host,
+          reason: err.code || err.name,
+          status: err.status,
+        });
+    }
+  }
+  throw failure;
+}
+
+async function readText(res, limit = 4 * 1024 * 1024) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of res.body) {
+    size += chunk.length;
+    if (size > limit) throw httpError(502, 'Metadata exceeds size limit');
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+module.exports = { policy, validateSource, singleFlight, request, readText, retryDelay };

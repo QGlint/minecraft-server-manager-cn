@@ -11,7 +11,12 @@ const config = require('../config');
 const IMAGE_REPO = config.mcImageRepo;
 
 function imageRef(javaTag) {
-  return javaTag ? `${IMAGE_REPO}:${javaTag}` : `${IMAGE_REPO}:latest`;
+  const regional = process.env.MC_IMAGE_REPO_CN?.trim();
+  const repo =
+    !process.env.MC_IMAGE_REPO?.trim() && regional && require('../services/downloads/sources').policy().domestic
+      ? regional
+      : IMAGE_REPO;
+  return `${repo}:${javaTag || 'latest'}`;
 }
 
 async function imageExists(ref) {

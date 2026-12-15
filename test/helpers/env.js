@@ -23,6 +23,8 @@ if (early) {
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'msm-test-'));
 process.env.DATA_DIR = dir;
+process.env.MSM_DOWNLOAD_SOURCE = 'official';
+delete process.env.MC_IMAGE_REPO_CN;
 // src/config refuses to load in a test process without this mark, so a test
 // file that skips this helper fails at once instead of using the real ./data.
 process.env.MSM_TEST_DATA_DIR = dir;

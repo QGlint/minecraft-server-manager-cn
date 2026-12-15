@@ -5,12 +5,13 @@
 // version picker is instant and works briefly offline.
 
 const path = require('node:path');
+const sources = require('./downloads/sources');
 const db = require('../db');
 const logger = require('../logger')(path.basename(__filename));
 const { serializeError } = require('../utils/logSanitize');
 
 const MANIFEST_URL = 'https://launchermeta.mojang.com/mc/game/version_manifest_v2.json';
-const CACHE_KEY = 'mojang-version-manifest';
+
 const TTL_MS = 6 * 60 * 60 * 1000;
 
 // Single-flight memo: N concurrent callers for the same key all wait on one
@@ -26,9 +27,9 @@ const inFlight = new Map();
 // correct: the memo only lives as long as the DB entry's own TTL.
 let memo = null; // { slim, atMs }
 
-function parseAndMemo(valueJson) {
+function parseAndMemo(valueJson, key) {
   const slim = JSON.parse(valueJson);
-  memo = { slim, atMs: Date.now() };
+  memo = { key, slim, atMs: Date.now() };
   return slim;
 }
 
@@ -40,10 +41,21 @@ function singleFlight(key, fn) {
   return p;
 }
 
-async function fetchManifest() {
-  const res = await fetch(MANIFEST_URL, { signal: AbortSignal.timeout(10000) });
-  if (!res.ok) throw new Error(`manifest HTTP ${res.status}`);
-  const manifest = await res.json();
+async function fetchManifest(source, key) {
+  const manifest = await sources.request(
+    MANIFEST_URL,
+    { source, mirrorPath: '/mc/game/version_manifest_v2.json' },
+    async (res, mirror) => {
+      const value = mirror ? JSON.parse(await sources.readText(res)) : await res.json();
+      if (
+        !value?.latest?.release ||
+        !Array.isArray(value.versions) ||
+        !value.versions.some((v) => v.id === value.latest.release)
+      )
+        throw new Error('Incomplete Minecraft manifest');
+      return value;
+    }
+  );
   const slim = {
     latest: manifest.latest,
     versions: manifest.versions.map((v) => ({ id: v.id, type: v.type, releaseTime: v.releaseTime })),
@@ -51,30 +63,32 @@ async function fetchManifest() {
   db.run(
     `INSERT INTO api_cache (key, value_json, fetched_at) VALUES (?, ?, datetime('now'))
      ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, fetched_at = excluded.fetched_at`,
-    CACHE_KEY,
+    key,
     JSON.stringify(slim)
   );
-  memo = { slim, atMs: Date.now() };
+  memo = { key, slim, atMs: Date.now() };
   return slim;
 }
 
 async function getVersionManifest() {
-  if (memo && Date.now() - memo.atMs < TTL_MS) return memo.slim;
-  const cached = db.get('SELECT value_json, fetched_at FROM api_cache WHERE key = ?', CACHE_KEY);
+  const source = sources.policy();
+  const key = 'mojang-version-manifest' + source.suffix;
+  if (memo && memo.key === key && Date.now() - memo.atMs < TTL_MS) return memo.slim;
+  const cached = db.get('SELECT value_json, fetched_at FROM api_cache WHERE key = ?', key);
   // SQLite datetime('now') is space-separated ('2026-07-14 03:00:00'); normalize
   // to ISO 8601 before parsing (matches how the rest of the code reads timestamps).
   if (cached && Date.now() - Date.parse(cached.fetched_at.replace(' ', 'T') + 'Z') < TTL_MS) {
-    return parseAndMemo(cached.value_json);
+    return parseAndMemo(cached.value_json, key);
   }
   try {
-    return await singleFlight(CACHE_KEY, async () => {
+    return await singleFlight(key, async () => {
       // Re-check the cache inside the flight in case a concurrent caller
       // populated it (or refreshed an expired copy) while we queued behind it.
-      const fresh = db.get('SELECT value_json, fetched_at FROM api_cache WHERE key = ?', CACHE_KEY);
+      const fresh = db.get('SELECT value_json, fetched_at FROM api_cache WHERE key = ?', key);
       if (fresh && Date.now() - Date.parse(fresh.fetched_at.replace(' ', 'T') + 'Z') < TTL_MS) {
-        return parseAndMemo(fresh.value_json);
+        return parseAndMemo(fresh.value_json, key);
       }
-      return fetchManifest();
+      return fetchManifest(source, key);
     });
   } catch (err) {
     logger.debug('Fetching the Mojang version manifest failed.', {

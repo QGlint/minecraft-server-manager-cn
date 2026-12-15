@@ -49,6 +49,28 @@ function init() {
     });
   });
 
+  const source = document.getElementById('download-source');
+  if (source) {
+    const base = document.getElementById('mirror-url');
+    const save = document.getElementById('download-save');
+    const toggle = () => base.classList.toggle('hidden', source.value !== 'custom');
+    source.addEventListener('change', toggle);
+    fetch('/api/settings/downloads', { headers: { Accept: 'application/json' } })
+      .then((r) => r.json())
+      .then((data) => {
+        if (!data.ok) throw new Error();
+        source.value = data.mode;
+        base.value = data.base;
+        toggle();
+        save.disabled = false;
+      })
+      .catch(() => toast('Could not load download settings.', { kind: 'error' }));
+    save.addEventListener('click', async () => {
+      const res = await post('/api/settings/downloads', { mode: source.value, base: base.value.trim() });
+      if (res?.ok) toast('Download source saved.');
+    });
+  }
+
   // ---- Localization (timezone + country) ----
   const tzSel = document.getElementById('set-tz');
   const ccSel = document.getElementById('set-country');

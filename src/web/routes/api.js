@@ -610,6 +610,23 @@ router.post(
 );
 
 // ---- Localization: timezone + country (auto-detected from the host by default) ----
+const downloadSources = require('../../services/downloads/sources');
+router.get('/settings/downloads', requireRoleKeys('admin'), (req, res) => {
+  const { mode, base, mirror } = downloadSources.policy();
+  res.json({ ok: true, mode, base, mirror });
+});
+router.post(
+  '/settings/downloads',
+  requireRoleKeys('admin'),
+  asyncHandler(async (req, res) => {
+    const { mode, base } = z.object({ mode: z.string(), base: z.string().max(512).optional() }).parse(req.body);
+    const source = downloadSources.validateSource(mode, base);
+    if (source.base) await require('../../utils/urlGuard').assertPublicUrl(source.base);
+    settingsService.set('downloadSource', source);
+    res.json({ ok: true });
+  })
+);
+
 router.get('/settings/localization', (req, res) => {
   res.json({ ok: true, localization: settingsService.localization() });
 });

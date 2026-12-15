@@ -62,6 +62,20 @@
       </div>
 
       <div class="border-t border-line pt-4">
+        <label for="download-source" class="label">Download source</label>
+        <div class="flex flex-wrap gap-2">
+          <select class="input max-w-sm" id="download-source" data-native>
+            <option value="auto">Automatic by country</option>
+            <option value="official">Official</option>
+            <option value="bmclapi">BMCLAPI</option>
+            <option value="custom">Custom mirror</option>
+          </select>
+          <input type="url" class="input hidden" id="mirror-url" aria-label="Mirror URL" placeholder="https://mirror.example.org">
+          <button class="btn" id="download-save" disabled>Save download source</button>
+        </div>
+        <p class="help">Automatic uses BMCLAPI in mainland China. Mirrors must support BMCLAPI paths. Unsupported resources use their original sources.</p>
+      </div>
+      <div class="border-t border-line pt-4">
         <span class="label">Bind address &amp; port</span>
         <dl class="grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
           <div><dt class="text-xs text-ink-faint">Bind address</dt><dd class="font-mono font-medium">{{panel.host}}</dd></div>

@@ -12,6 +12,7 @@
 // An empty version means "don't pin" - let the image resolve the latest itself.
 
 const path = require('node:path');
+const sources = require('./downloads/sources');
 const db = require('../db');
 const logger = require('../logger')(path.basename(__filename));
 const { serializeError } = require('../utils/logSanitize');
@@ -58,20 +59,31 @@ function envKeyFor(loader) {
  * so an empty one counts as a failure. `fresh` skips a cached copy that is
  * still in date (a stale copy still beats a failed fetch).
  */
-async function cachedJson(cacheKey, url, { headers, parse = (res) => res.json(), nonEmpty, fresh = false } = {}) {
+async function cachedJson(
+  cacheKey,
+  url,
+  { headers, parse = (res) => res.json(), mirrorPath, mirrorParse, nonEmpty, fresh = false } = {}
+) {
+  const source = sources.policy();
+  if (mirrorPath) cacheKey += source.suffix;
   const cached = db.get('SELECT value_json, fetched_at FROM api_cache WHERE key = ?', cacheKey);
   // SQLite datetime('now') is space-separated; normalize to ISO before parsing.
   if (!fresh && cached && Date.now() - Date.parse(cached.fetched_at.replace(' ', 'T') + 'Z') < TTL_MS) {
     return JSON.parse(cached.value_json);
   }
   try {
-    const res = await fetch(url, {
-      headers: { Accept: 'application/json', ...headers },
-      signal: AbortSignal.timeout(10000),
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await parse(res);
-    if (nonEmpty && !nonEmpty(data)) throw new Error('The registry answered with an empty list');
+    const data = await sources.singleFlight(cacheKey, () =>
+      sources.request(
+        url,
+        { source, mirrorPath, headers: { Accept: 'application/json', ...headers } },
+        async (res, mirror) => {
+          const response = mirror ? new Response(await sources.readText(res)) : res;
+          const parsed = await (mirror && mirrorParse ? mirrorParse : parse)(response);
+          if (nonEmpty && !nonEmpty(parsed)) throw new Error('The registry answered with an empty list');
+          return parsed;
+        }
+      )
+    );
     db.run(
       `INSERT INTO api_cache (key, value_json, fetched_at) VALUES (?, ?, datetime('now'))
        ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, fetched_at = excluded.fetched_at`,
@@ -90,12 +102,17 @@ async function cachedJson(cacheKey, url, { headers, parse = (res) => res.json(),
 // `fresh` bypasses an in-date cache (see checkBuild).
 
 const isNonEmptyArray = (data) => Array.isArray(data) && data.length > 0;
-const hasVersions = (data) => Boolean(data) && Array.isArray(data.versions) && data.versions.length > 0;
+const hasVersions = (data) =>
+  Boolean(data) &&
+  Array.isArray(data.versions) &&
+  data.versions.length > 0 &&
+  data.versions.every((v) => typeof v === 'string' && /^[\w.+-]+$/.test(v));
 
 // Fabric & Quilt loader versions are independent of the Minecraft version.
 async function fabricBuilds({ fresh } = {}) {
   const list = await cachedJson('loader:fabric', 'https://meta.fabricmc.net/v2/versions/loader', {
-    nonEmpty: isNonEmptyArray,
+    mirrorPath: '/fabric-meta/v2/versions/loader',
+    nonEmpty: (rows) => isNonEmptyArray(rows) && rows.every((row) => typeof row?.version === 'string' && row.version),
     fresh,
   });
   return list
@@ -131,7 +148,12 @@ async function neoforgeBuilds(mc, { fresh } = {}) {
   const data = await cachedJson(
     'loader:neoforge',
     'https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/neoforge',
-    { nonEmpty: hasVersions, fresh }
+    {
+      mirrorPath: '/maven/net/neoforged/neoforge/maven-metadata.xml',
+      mirrorParse: parseMavenResponse,
+      nonEmpty: hasVersions,
+      fresh,
+    }
   );
   // Builds for Minecraft snapshots and pre-releases ("26.1.0.0-alpha.1+snapshot-1",
   // "…+pre-3") share the release's prefix; a release server must not be
@@ -148,6 +170,12 @@ async function neoforgeBuilds(mc, { fresh } = {}) {
  * Forge's maven metadata lists every build ever published as "<mc>-<forge>",
  * some older ones with a trailing "-<mc>" too, in no reliable order.
  */
+async function parseMavenResponse(res) {
+  const xml = await res.text();
+  if (!/<\/metadata>\s*$/.test(xml)) throw new Error('Incomplete Maven metadata');
+  return { versions: parseForgeMaven(xml) };
+}
+
 function parseForgeMaven(xml) {
   return [...String(xml).matchAll(/<version>([^<]+)<\/version>/g)].map((m) => m[1].trim());
 }
@@ -159,6 +187,8 @@ async function forgeMavenBuilds(mc, { fresh } = {}) {
     'https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml',
     {
       headers: { Accept: 'application/xml' },
+      mirrorPath: '/maven/net/minecraftforge/forge/maven-metadata.xml',
+      mirrorParse: parseMavenResponse,
       parse: async (res) => ({ versions: parseForgeMaven(await res.text()) }),
       nonEmpty: hasVersions,
       fresh,
