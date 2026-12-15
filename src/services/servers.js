@@ -22,6 +22,7 @@ const { fetchLogs } = require('../docker/logs');
 const dockerSpec = require('./dockerSpec');
 const settings = require('./settings');
 const gameAuth = require('./gameAuth');
+const install = require('./downloads/install');
 const { withSaveLock } = require('./serverLocks');
 const logger = require('../logger')(path.basename(__filename));
 const { serializeError } = require('../utils/logSanitize');
@@ -386,18 +387,21 @@ async function createServerImpl(input, { actor = 'system', start = false, onProg
       if (total) onProgress(`Downloading image: ${Math.round((current / total) * 100)}%…`);
     });
 
+    const env = assembleEnv(server);
+    const authBinds = await gameAuth.prepare(server.env);
+    const installerBinds = await install.prepare(server, env, onProgress);
     onProgress('Creating container…');
     const containerId = await containers.createContainer({
       serverId: id,
       image,
-      env: assembleEnv(server),
+      env,
       dataDir: dataPath('servers', id),
       ports: { game: server.port_game, rcon: server.port_rcon, bedrock: server.port_bedrock },
       extraPorts: mergeExtraPorts(server),
       resources: { memoryMb: server.container_memory_mb, swapMb: server.container_swap_mb, cpus: server.cpus },
       containerName: server.containerName,
       networkName: server.networkName,
-      extraBinds: [...(server.extraBinds || []), ...(await gameAuth.prepare(server.env))],
+      extraBinds: [...(server.extraBinds || []), ...authBinds, ...installerBinds],
     });
     db.run('UPDATE servers SET container_id = ? WHERE id = ?', containerId, id);
   } catch (err) {
@@ -626,17 +630,23 @@ async function buildContainer(server, ports, authBinds = null) {
   const id = server.id;
   const image = resolveImage(server);
   await images.ensureImage(image);
+  const env = assembleEnv(server);
+  const installerBinds = await install.prepare(server, env);
   const containerSpec = {
     serverId: id,
     image,
-    env: assembleEnv(server),
+    env,
     dataDir: dataPath('servers', id),
     ports: { game: ports.game, rcon: ports.rcon, bedrock: server.port_bedrock },
     extraPorts: mergeExtraPorts(server),
     resources: { memoryMb: server.container_memory_mb, swapMb: server.container_swap_mb, cpus: server.cpus },
     containerName: server.containerName,
     networkName: server.networkName,
-    extraBinds: [...(server.extraBinds || []), ...(authBinds || (await gameAuth.prepare(server.env)))],
+    extraBinds: [
+      ...(server.extraBinds || []),
+      ...(authBinds || (await gameAuth.prepare(server.env))),
+      ...installerBinds,
+    ],
   };
   let containerId;
   try {

@@ -1,0 +1,215 @@
+'use strict';
+
+// Prepare only files that the image and installers already know how to consume.
+// Nothing here executes an installer, unpacks a Maven jar or edits a helper manifest.
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { dataPath, safeJoin } = require('../../storage/pathGuard');
+const { readZipIndex } = require('../../utils/zip');
+const { getVersionManifest } = require('../mojang');
+const { neoforgePrefix } = require('../loaderVersions');
+const cache = require('./cache');
+const sources = require('./sources');
+const logger = require('../../logger')('install');
+const db = require('../../db');
+
+const repositories = [
+  ['https://maven.neoforged.net/releases/', '/maven/'],
+  ['https://maven.minecraftforge.net/', '/maven/'],
+  ['https://libraries.minecraft.net/', '/libraries/'],
+  ['https://maven.fabricmc.net/', '/maven/'],
+];
+
+// Published releases with independently checked digests can bootstrap even when
+// the official Maven host is unreachable. Other builds fetch their own checksum.
+const known = new Map([
+  [
+    'https://maven.neoforged.net/releases/net/neoforged/neoforge/26.4.0.28-beta/neoforge-26.4.0.28-beta-installer.jar',
+    '547d4e24ad8b9647cd8575763f5859be6f3e541baaab2734fce43b4c52141fbf',
+  ],
+]);
+
+function installerSpec(env) {
+  const { TYPE: type, VERSION: mc } = env;
+  if (!['NEOFORGE', 'FORGE'].includes(type) || !/^\d+\.\d+(?:\.\d+)?$/.test(mc)) return;
+  const version = env[type + '_VERSION'];
+  if (!/^\d+(?:\.\d+){2,3}(?:-beta)?$/.test(version) || env[type + '_INSTALLER'] || env[type + '_INSTALLER_URL'])
+    return;
+  const neo = type === 'NEOFORGE';
+  if (neo && (!neoforgePrefix(mc) || !version.startsWith(neoforgePrefix(mc)))) return;
+  const coordinate = neo
+    ? 'net/neoforged/neoforge/' + version + '/neoforge-' + version
+    : 'net/minecraftforge/forge/' + mc + '-' + version + '/forge-' + mc + '-' + version;
+  const file = coordinate + '-installer.jar';
+  return { url: repositories[neo ? 0 : 1][0] + file, mirrorPath: '/maven/' + file };
+}
+
+async function checksum(url) {
+  if (known.has(url)) return known.get(url);
+  const key = 'installer-digest:' + url;
+  const hit = db.get('SELECT value_json FROM api_cache WHERE key=?', key);
+  if (hit) return JSON.parse(hit.value_json);
+  const digest = await sources.request(url + '.sha1', { guarded: true, timeout: 7000 }, async (res) => {
+    const hash = (await sources.readText(res, 512)).trim().split(/\s/)[0].toLowerCase();
+    if (!/^[a-f0-9]{40}$/.test(hash)) throw new Error('Invalid installer digest');
+    return hash;
+  });
+  db.run(
+    "INSERT OR REPLACE INTO api_cache(key,value_json,fetched_at) VALUES(?,?,datetime('now'))",
+    key,
+    JSON.stringify(digest)
+  );
+  return digest;
+}
+
+function libraries(...profiles) {
+  const results = new Map();
+  for (const profile of profiles)
+    for (const lib of profile.libraries || []) {
+      const a = lib.downloads?.artifact;
+      if (!a || !/^[a-f0-9]{40}$/.test(a.sha1) || !/^(?:[a-zA-Z0-9_+-][\w.+-]*\/)+[\w+-][\w.+-]*\.jar$/.test(a.path))
+        continue;
+      const match = repositories.find(([prefix]) => a.url === prefix + a.path);
+      if (!match) continue;
+      results.set(a.path, {
+        url: a.url,
+        mirrorPath: match[1] + a.path,
+        digest: a.sha1,
+        relative: a.path,
+        limit: 64 * 1024 * 1024,
+      });
+    }
+  if (results.size > 400) throw new Error('Too many installer libraries');
+  return [...results.values()];
+}
+
+async function minecraftJar(mc, source) {
+  const manifest = await getVersionManifest();
+  const digest = manifest.versions.find((v) => v.id === mc)?.sha1;
+  if (!/^[0-9a-f]{40}$/.test(digest)) throw new Error('No Minecraft version digest');
+  const metaPath = '/v1/packages/' + digest + '/' + mc + '.json';
+  const info = await sources.request(
+    'https://piston-meta.mojang.com' + metaPath,
+    { source, mirrorPath: '/version/' + mc + '/json', guarded: true },
+    async (res) => {
+      const text = await sources.readText(res);
+      if (crypto.createHash('sha1').update(text).digest('hex') !== digest)
+        throw new Error('Minecraft metadata checksum mismatch');
+      const server = JSON.parse(text).downloads?.server;
+      if (
+        !/^[0-9a-f]{40}$/.test(server?.sha1) ||
+        server.url !== 'https://piston-data.mojang.com/v1/objects/' + server.sha1 + '/server.jar'
+      )
+        throw new Error('Invalid Minecraft server download');
+      return server;
+    }
+  );
+  return cache.artifact({
+    source,
+    url: info.url,
+    mirrorPath: new URL(info.url).pathname,
+    digest: info.sha1,
+    limit: 160 * 1024 * 1024,
+  });
+}
+
+async function seed(dir, relative, file) {
+  const target = safeJoin(dir, relative);
+  await fs.mkdir(path.dirname(target), { recursive: true });
+  // Never hard-link into a writable instance or overwrite operator-managed files.
+  const temp = safeJoin(dir, relative + '.' + crypto.randomUUID() + '.part');
+  try {
+    await fs.copyFile(file, temp, fs.constants.COPYFILE_EXCL);
+    await fs.link(temp, target);
+  } catch (err) {
+    if (err.code !== 'EEXIST') throw err;
+  } finally {
+    await fs.rm(temp, { force: true });
+  }
+}
+
+async function prepare(server, env, onProgress = (_msg) => {}) {
+  const source = sources.policy();
+  const binds = [];
+  if (!source.mirror || env.MODPACK_PLATFORM || env.GENERIC_PACK || env.VERSION_FROM_MODRINTH_PROJECTS) return binds;
+  const mc = env.VERSION;
+  const spec = installerSpec(env);
+  const vanilla =
+    env.TYPE === 'VANILLA' &&
+    /^(?:1\.(?:1[89]|2\d)|[2-9]\d\.\d+)(?:\.\d+)?$/.test(mc) &&
+    !env.CUSTOM_SERVER &&
+    !env.CUSTOM_JAR_EXEC;
+  if (!vanilla && !spec) return binds;
+  try {
+    if (vanilla) {
+      onProgress('Preparing Minecraft server…');
+      const jar = await minecraftJar(mc, source);
+      const location = '/msm/server.jar';
+      binds.push(cache.bind(jar, location));
+      // start-deployCustom accepts local files. Preserve the original family and
+      // leave TYPE in the DB untouched for version changes and official mode.
+      Object.assign(env, { TYPE: 'CUSTOM', CUSTOM_SERVER: location, FAMILY: 'VANILLA' });
+      return binds;
+    }
+    onProgress('Preparing ' + env.TYPE + ' installer…');
+    const file = await cache.artifact({ ...spec, digest: await checksum(spec.url), source, limit: 32 * 1024 * 1024 });
+    const { texts } = await readZipIndex(file, {
+      textEntry: (name) => ['install_profile.json', 'version.json'].includes(name),
+      maxTextBytes: 2 * 1024 * 1024,
+    });
+    const install = JSON.parse(texts.get('install_profile.json'));
+    const version = JSON.parse(texts.get('version.json'));
+    if (install.minecraft !== mc || version.inheritsFrom !== mc)
+      throw new Error('Installer Minecraft version mismatch');
+    const items = libraries(install, version);
+    const location = '/msm/installer.jar';
+    binds.push(cache.bind(file, location));
+    env[env.TYPE + '_INSTALLER'] = location;
+    const root = dataPath('servers', server.id);
+    const dir = safeJoin(root, 'libraries');
+    await fs.mkdir(dir, { recursive: true });
+    if (
+      install.serverJarPath === '{LIBRARY_DIR}/net/minecraft/server/{MINECRAFT_VERSION}/server-{MINECRAFT_VERSION}.jar'
+    ) {
+      const target = 'net/minecraft/server/' + mc + '/server-' + mc + '.jar';
+      try {
+        await fs.access(safeJoin(dir, target));
+      } catch (err) {
+        if (err.code !== 'ENOENT') throw err;
+        onProgress('Preparing Minecraft server…');
+        try {
+          await seed(dir, target, await minecraftJar(mc, source));
+        } catch (e) {
+          logger.warn('Server jar prefetch failed. Installer will resolve it.', { reason: e.message });
+        }
+      }
+    }
+    let failed = 0;
+    let done = 0;
+    // Two workers, no speculative parallel transfers from multiple mirrors.
+    async function worker() {
+      while (items.length && failed < 4 && Date.now() < deadline) {
+        const item = items.shift();
+        try {
+          const target = safeJoin(dir, item.relative);
+          if (!(await cache.valid(target, item.digest)))
+            await seed(dir, item.relative, await cache.artifact({ ...item, source }));
+        } catch {
+          failed++;
+        }
+        onProgress('Preparing libraries ' + ++done + '/' + total + '…');
+      }
+    }
+    const deadline = Date.now() + 180000;
+    const total = items.length;
+    await Promise.all([worker(), worker()]);
+    if (failed || items.length)
+      logger.warn('Leaving missing libraries to the installer.', { failed, pending: items.length });
+  } catch (err) {
+    logger.warn('Prefetch unavailable. Continuing with the image installer.', { reason: err.message });
+  }
+  return binds;
+}
+
+module.exports = { prepare, installerSpec, libraries, seed };

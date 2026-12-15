@@ -58,7 +58,7 @@ async function fetchManifest(source, key) {
   );
   const slim = {
     latest: manifest.latest,
-    versions: manifest.versions.map((v) => ({ id: v.id, type: v.type, releaseTime: v.releaseTime })),
+    versions: manifest.versions.map((v) => ({ id: v.id, type: v.type, releaseTime: v.releaseTime, sha1: v.sha1 })),
   };
   db.run(
     `INSERT INTO api_cache (key, value_json, fetched_at) VALUES (?, ?, datetime('now'))
