@@ -135,6 +135,8 @@ const CAPABILITY_INFO = {
       'POST /api/servers/:id/mods/upload',
       'POST /api/servers/:id/mods/import-zip',
       'POST /api/servers/:id/mods/import-zip/preview',
+      'GET /api/servers/:id/mods/player-list',
+      'POST /api/servers/:id/mods/player-list',
       'POST /api/servers/:id/mods/update',
       'POST /api/servers/:id/mods/update-all',
       'POST /api/servers/:id/mods/revert',

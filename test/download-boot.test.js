@@ -244,3 +244,49 @@ test('domestic NeoForge without a pin prepares a verified installer at startup e
   assert.ok(fs.existsSync(path.join(boot.stage(id), 'installer.jar')));
   assert.ok(fs.existsSync(path.join(boot.stage(id), 'ready')));
 });
+
+test('queued zip survives cancel, recreation and failed import, then completes once in official mode', async (t) => {
+  const queue = require('../src/services/downloads/zipImport');
+  const importer = require('../src/services/contentZip');
+  const id = 'srv_queue_retry';
+  const env = { TYPE: 'FABRIC', VERSION: '26.3' };
+  const archive = dataPath('queued-test.zip');
+  fs.writeFileSync(archive, 'bytes');
+  queue.stage(id, { zipPath: archive, selections: ['mods/a.jar'], actor: 'test', applyOverrides: true });
+  settings.set('downloadSource', { mode: 'official' });
+  t.after(() => {
+    boot.clean(id);
+    queue.clean(id);
+  });
+  const config = () => ({
+    Labels: { [boot.LABEL]: boot.plan({ id, env }, env).label },
+    Env: ['TYPE=FABRIC', 'VERSION=26.3'],
+  });
+  let attempt = 0;
+  t.mock.method(importer, 'importForServer', async (server, file, opts) => {
+    assert.equal(server, id);
+    assert.equal(fs.readFileSync(file, 'utf8'), 'bytes');
+    assert.deepEqual(opts.selections, ['mods/a.jar']);
+    assert.equal(opts.applyOverrides, true);
+    attempt++;
+    if (attempt === 1) boot.cancel(id);
+    return {
+      failed: attempt === 2 ? [{ name: 'a.jar', reason: 'timeout' }] : [],
+      blocked: [],
+      skipped: [],
+      installed: [],
+    };
+  });
+  await boot.run(id, config());
+  assert.equal(queue.read(id).pending, true);
+  boot.clean(id);
+  await boot.run(id, config());
+  assert.ok(fs.existsSync(path.join(boot.stage(id), 'failed')));
+  assert.ok(!fs.existsSync(path.join(boot.stage(id), 'ready')));
+  assert.equal(queue.read(id).report.failed[0].name, 'a.jar');
+  await boot.run(id, config());
+  assert.ok(fs.existsSync(path.join(boot.stage(id), 'ready')));
+  assert.equal(queue.read(id).pending, false);
+  assert.equal(boot.plan({ id, env }, env), null);
+  assert.equal(attempt, 3);
+});

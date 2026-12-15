@@ -2533,6 +2533,53 @@ const zipImportUpload = multer({
   limits: { fileSize: 8 * 1024 ** 3, files: 1 },
 });
 const zipTokenSchema = z.string().regex(/^modzip-[A-Za-z0-9_-]{10}\.zip$/, 'Invalid upload token');
+const playerMods = require('../../services/playerMods');
+router.get(
+  '/servers/:id/mods/player-list',
+  requireCap('content'),
+  asyncHandler(async (req, res) => {
+    const server = requireServer(req.params.id);
+    const { files, manual } = await require('../../integrations/invites').clientManifest(server, { preview: true });
+    const state = playerMods.read(server.id);
+    const disabled = new Set(state.disabled || []);
+    res.json({
+      ok: true,
+      manual,
+      hasExtra: Boolean(state.extra),
+      files: files.map((f) => ({
+        sha1: f.hashes.sha1,
+        name: f.path.slice(5),
+        clientOnly: f.env.server === 'unsupported',
+        enabled: !disabled.has(f.hashes.sha1),
+      })),
+    });
+  })
+);
+router.post(
+  '/servers/:id/mods/player-list',
+  requireCap('content'),
+  zipImportUpload.single('file'),
+  asyncHandler(async (req, res) => {
+    try {
+      const server = requireServer(req.params.id);
+      if (req.file) {
+        if (/\.json$/i.test(req.file.originalname)) await contentZip.wrapIndex(req.file.path);
+        await playerMods.supplement(server, req.file.path);
+      } else {
+        const options = z
+          .union([
+            z.object({ clearExtra: z.literal(true) }),
+            z.object({ disabled: z.array(z.string().regex(/^[a-f0-9]{40}$/)).max(4000) }),
+          ])
+          .parse(req.body);
+        playerMods.save(server.id, 'clearExtra' in options ? { extra: null } : { disabled: options.disabled });
+      }
+      res.json({ ok: true });
+    } finally {
+      if (req.file) await fsp.rm(req.file.path, { force: true });
+    }
+  })
+);
 const zipImportBodySchema = z.object({
   uploadToken: zipTokenSchema,
   // pack zips select by fileId (number), jar zips by entry name (string)
@@ -3369,10 +3416,8 @@ const nativeLoaderSchema = z.object({
     .optional(),
 });
 
-// One-shot "create server from an uploaded zip": create (no start) → bulk
-// install the zip's mods → optional overrides → start, all inside ONE task.
-// Same tolerance contract as from-mods: per-mod failures are reported, the
-// server still comes up.
+// Hand off the upload before the first start. The normal boot gate keeps
+// Minecraft stopped while the panel imports files and streams progress.
 router.post(
   '/servers/from-zip',
   asyncHandler(async (req, res, next) => {
@@ -3435,18 +3480,15 @@ router.post(
             extraPorts: input.extraPorts,
             extraBinds: input.extraBinds,
           },
-          { actor, start: false, onProgress: (s) => t.step(s) }
+          {
+            actor,
+            start: true,
+            allowSwitch: req.user.role === 'admin',
+            onProgress: (s) => t.step(s),
+            zipImport: { zipPath, selections: input.selections || null, applyOverrides: Boolean(input.applyOverrides) },
+          }
         );
-        // Install BEFORE first boot so the loader server starts with mods present.
-        const report = await contentZip.importForServer(server.id, zipPath, {
-          selections: input.selections || null,
-          applyOverrides: Boolean(input.applyOverrides),
-          actor,
-          onStep: (s) => t.step(s),
-        });
-        t.step('Starting server…');
-        await servers.startServer(server.id, { actor, allowSwitch: req.user.role === 'admin' });
-        return { serverId: server.id, name: server.display_name, report };
+        return { serverId: server.id, name: server.display_name };
       } finally {
         await fsp.rm(zipPath, { force: true }).catch(() => {});
       }

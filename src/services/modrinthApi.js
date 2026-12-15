@@ -163,9 +163,20 @@ function primaryFile(version) {
 const BULK_CHUNK = 200;
 
 /**
+ * @typedef {object} HashVersion
+ * @property {string} id
+ * @property {string} project_id
+ * @property {string} name
+ * @property {string} version_number
+ * @property {string[]} loaders
+ * @property {string[]} game_versions
+ * @property {Array<{filename: string, url: string, size: number, hashes: {sha1: string, sha512: string}}>} files
+ */
+
+/**
  * Reverse lookup versions by file hash (POST /v2/version_files).
  * Unknown hashes are simply absent from the result map.
- * @returns {Promise<Record<string, object>>} hash → version object
+ * @returns {Promise<Record<string, HashVersion>>} hash → version object
  */
 async function getVersionsByHashes(hashes, algorithm = 'sha1') {
   const uniq = [...new Set(hashes.filter(Boolean))];

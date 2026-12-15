@@ -1,3 +1,22 @@
+{{#if perms.content}}{{#if server.loader}}{{#unless (eq server.loader 'paper')}}
+<div class="mb-4 flex flex-wrap gap-2">
+  <button class="btn btn-sm btn-primary" id="server-mods-tab" aria-pressed="true">Server mods</button>
+  <button class="btn btn-sm" id="player-mods-tab" aria-pressed="false">Player mods</button>
+</div>
+<section id="player-mods-panel" class="hidden space-y-3">
+  <p class="text-sm text-ink-soft">Shared mods and client-only files from the pack are selected automatically. Changes here only affect player exports.</p>
+  <div class="flex flex-wrap items-center gap-2">
+    <input type="file" class="hidden" id="player-mods-file" accept=".json,.mrpack,.zip">
+    <button class="btn btn-sm" id="player-mods-upload">Add or replace player manifest</button>
+    <button class="btn btn-sm hidden" id="player-mods-clear">Remove extra manifest</button>
+    <a class="btn btn-sm" href="/servers/{{server.id}}/invites">{{{icon 'download' 'size-3.5'}}} Player pack (.mrpack)</a>
+  </div>
+  <p class="help">Supports modrinth.index.json, manifest.json, .mrpack and CurseForge ZIP. Only file references are imported.</p>
+  <p class="text-sm" id="player-mods-status" aria-live="polite"></p>
+  <div class="max-h-96 space-y-1 overflow-auto" id="player-mods-list"></div>
+  <button class="btn btn-primary btn-sm" id="player-mods-save" disabled>Save player mods</button>
+</section>
+{{/unless}}{{/if}}{{/if}}
 <div data-mods-server="{{server.id}}" data-mods-type="{{server.type}}" data-mods-loader="{{server.loader}}" data-mods-mc="{{server.mcVersion}}" data-mods-cf="{{#if curseforgeEnabled}}true{{else}}false{{/if}}">
   <div class="mb-4 flex flex-wrap items-center gap-2">
     {{#if mods.length}}
@@ -15,6 +34,10 @@
       {{/if}}
       <button class="btn btn-sm" id="mods-search">{{{icon 'search' 'size-3.5'}}} Search Mods</button>
       {{#if server.loader}}{{#unless (eq server.loader 'paper')}}<a class="btn btn-sm" href="/servers/{{server.id}}/invites">{{{icon 'download' 'size-3.5'}}} Player pack (.mrpack)</a>{{/unless}}{{/if}}
+      {{#if zipReport}}
+      <script type="application/json" id="mods-zip-report-data">{{{jsonScript zipReport}}}</script>
+      <button class="btn btn-sm" id="mods-zip-report">Import report</button>
+      {{/if}}
       <button class="btn btn-sm" id="mods-import-zip" data-tip="Modrinth or CurseForge manifest, pack archive, or ZIP of mod JARs">{{{icon 'archive' 'size-3.5'}}} Import Zip</button>
       <button class="btn btn-primary btn-sm" id="mods-add-url">{{{icon 'plus' 'size-3.5'}}} Add by URL</button>
       {{! button labels kept in sync with the modal titles in mods.js }}

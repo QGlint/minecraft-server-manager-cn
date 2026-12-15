@@ -116,7 +116,7 @@ async function inviteInfo(serverId) {
     modCount: activeMods.length,
     manualMods: manual.map((m) => ({ name: m.name, filename: m.filename })),
     inviteText: lines.join('\n'),
-    modded: activeMods.length > 0 && !isPluginFlavor(server.type),
+    modded: !isPluginFlavor(server.type) && (activeMods.length > 0 || Boolean(modsService.loaderOf(server))),
   };
 }
 
@@ -157,7 +157,7 @@ async function resolvedMcVersion(server) {
 
 // A launcher pack describes the server's current files, including pack-managed
 // JARs. Resolve exact content hashes, never publish a local jar or private URL.
-async function clientManifest(server) {
+async function clientManifest(server, { preview = false } = {}) {
   const { safeJoin } = require('../storage/pathGuard');
   const crypto = require('node:crypto');
   const root = dataPath('servers', server.id);
@@ -177,20 +177,55 @@ async function clientManifest(server) {
       hash.update(part);
     hashes.set(hash.digest('hex'), item.name);
   }
+  const pin = require('../services/loaderPin');
+  const info = pin.loaderVersionInfo(server);
+  const installed = info && pin.readInstalled(server.id, info.loader);
+  const dependencies = { minecraft: installed?.mcVersion || (await resolvedMcVersion(server)) };
+  const players = require('../services/playerMods');
+  const state = players.read(server.id);
+  const disabled = new Set(state.disabled || []);
+  const extras = new Map();
+  const serverOnly = new Set();
+  const supplemental = [];
+  for (const group of [state.extra, state.automatic, state.embedded]) {
+    if (!group || !players.matches(group, dependencies.minecraft, info?.loader)) continue;
+    for (const hash of group.serverOnly || []) serverOnly.add(hash);
+    supplemental.push(...group.files);
+  }
+  const missing = supplemental.filter((f) => !f.sha1 && f.sha512).map((f) => f.sha512);
+  const bySha512 = missing.length ? await modrinth.getVersionsByHashes(missing, 'sha512') : {};
+  const versions = {};
+  for (const f of supplemental) {
+    const version = !f.sha1 && bySha512[f.sha512];
+    const sha1 = f.sha1 || version?.files?.find((file) => file.hashes?.sha512 === f.sha512)?.hashes.sha1;
+    if (!/^[a-f0-9]{40}$/.test(sha1)) manual.push(f.name);
+    else if (!hashes.has(sha1)) {
+      if (version) versions[sha1] = version;
+      extras.set(sha1, f);
+      hashes.set(sha1, f.name);
+    }
+  }
   const files = [];
   if (hashes.size) {
-    const versions = await modrinth.getVersionsByHashes([...hashes.keys()]);
+    const pending = [...hashes.keys()].filter((hash) => !versions[hash]);
+    if (pending.length) Object.assign(versions, await modrinth.getVersionsByHashes(pending));
     const projects = await modrinth.getProjectsBulk(Object.values(versions).map((v) => v.project_id));
     const used = new Set();
+    const usedProjects = new Map();
     for (const [sha1, name] of hashes) {
+      if (serverOnly.has(sha1)) continue;
+      const extra = extras.get(sha1);
       const version = versions[sha1];
       const project = projects[version?.project_id];
       if (project?.client_side === 'unsupported') continue;
+      if (extra && usedProjects.has(project?.id) && usedProjects.get(project.id) !== version.id) continue;
       const file = version?.files?.find((f) => f.hashes?.sha1 === sha1);
+      if (serverOnly.has(file?.hashes?.sha512)) continue;
       const url = file && URL.parse(file.url);
       if (
         !project ||
         !file ||
+        (extra?.sha512 && extra.sha512 !== file.hashes.sha512) ||
         !/^[a-f0-9]{128}$/.test(file.hashes.sha512) ||
         url?.origin !== 'https://cdn.modrinth.com' ||
         url.username ||
@@ -201,33 +236,37 @@ async function clientManifest(server) {
         !/^[^/\\:\0\r\n]+\.jar$/i.test(file.filename) ||
         used.has(file.filename.toLowerCase())
       ) {
-        manual.push(name);
+        if (!disabled.has(sha1)) manual.push(name);
         continue;
       }
       used.add(file.filename.toLowerCase());
+      usedProjects.set(project.id, version.id);
+      if (!preview && disabled.has(sha1)) continue;
       files.push({
         path: 'mods/' + file.filename,
         hashes: { sha1, sha512: file.hashes.sha512 },
         env: {
-          client: project.client_side === 'optional' ? 'optional' : 'required',
-          server: project.server_side === 'unsupported' ? 'unsupported' : 'required',
+          client: extra
+            ? extra.optional
+              ? 'optional'
+              : 'required'
+            : project.client_side === 'optional'
+              ? 'optional'
+              : 'required',
+          server: extra || project.server_side === 'unsupported' ? 'unsupported' : 'required',
         },
         downloads: [url.href],
         fileSize: file.size,
       });
     }
   }
-  const pin = require('../services/loaderPin');
-  const info = pin.loaderVersionInfo(server);
-  const installed = info && pin.readInstalled(server.id, info.loader);
-  const dependencies = { minecraft: installed?.mcVersion || (await resolvedMcVersion(server)) };
-  if (info) {
+  if (info && !preview) {
     const v = info.installed || info.pinned;
     if (!/^\d[\w.+-]*$/.test(v || '')) throw httpError(409, 'Start the server once to resolve the mod loader version.');
     const key = info.loader === 'fabric' || info.loader === 'quilt' ? info.loader + '-loader' : info.loader;
     dependencies[key] = v;
   }
-  return { files, dependencies, manual };
+  return { files, dependencies, manual: [...new Set(manual)] };
 }
 
 /**

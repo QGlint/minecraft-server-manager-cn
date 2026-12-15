@@ -49,6 +49,7 @@ async function downloadToLibrary(
 ) {
   const category = meta.category || 'mod';
   const expected = contentHashes.strongest(meta.expectedHashes);
+  const boot = require('./downloads/sources').tracking.getStore();
   // Platform resolution (including distribution permissions) has already run.
   // A library file may be hard-linked to a writable instance: always re-hash.
   if (
@@ -68,6 +69,7 @@ async function downloadToLibrary(
       sanitizeFilename(meta.filename)
     );
     if (hit && (await downloadCache.valid(dataPath(hit.rel_path), expected.hex))) {
+      boot?.log?.('Library verified: ' + hit.filename);
       onProgress({ receivedBytes: hit.size_bytes, totalBytes: hit.size_bytes });
       return hit;
     }
@@ -136,12 +138,38 @@ async function downloadToLibrary(
   const verifyHash = expected && expected.algo !== 'sha256' ? crypto.createHash(expected.algo) : null;
   let receivedBytes = 0;
   const traffic = require('./traffic');
+  // Cached transfers already log their source and speed. Only measure actual
+  // network responses here, never a second pass over the local cache.
+  const direct = res.hostname && boot?.log;
+  const label = meta.filename || meta.name || 'mod';
+  const entry = new URL(url).hostname;
+  const origin = res.hostname === entry ? entry : entry + ' → ' + res.hostname;
+  let last = Date.now();
+  let previous = 0;
+  if (direct) boot.log('Downloading ' + label + ' (' + origin + ')');
   const counter = new (require('node:stream').Transform)({
     transform(chunk, enc, cb) {
       hash.update(chunk);
       if (verifyHash) verifyHash.update(chunk);
-      if (res.hostname) traffic.record(serverId, chunk.length);
+      if (res.hostname) traffic.record(serverId, chunk.length, origin);
       receivedBytes += chunk.length;
+      if (direct && Date.now() - last >= 5000) {
+        const now = Date.now();
+        const rate = ((receivedBytes - previous) * 1000) / (now - last);
+        const total = totalBytes ? ' / ' + (totalBytes / 1048576).toFixed(1) + ' MiB' : '';
+        boot.log(
+          label +
+            ' ' +
+            (receivedBytes / 1048576).toFixed(1) +
+            ' MiB' +
+            total +
+            ' · ' +
+            (rate / 1024).toFixed(1) +
+            ' KiB/s'
+        );
+        last = now;
+        previous = receivedBytes;
+      }
       if (receivedBytes > MAX_DOWNLOAD_BYTES) {
         // Hard abort - content-length can lie or be absent entirely.
         return cb(

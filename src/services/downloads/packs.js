@@ -260,6 +260,7 @@ async function prepare(id, env, dir, exclusions, log) {
     project.slug
   );
   for (const item of ignored) log('Client-only override: ' + item.path);
+  if (active()) require('../playerMods').rememberEmbedded(id, require('../contentZip').parseMrpackIndex(text), ignored);
   const plan = {
     ignored,
     project: { id: project.id, slug: project.slug, title: project.title, project_type: 'modpack' },
@@ -334,22 +335,32 @@ async function prepareIndex(id, { text, slug, dir, exclusions, log, env = {}, ru
     else row.spec = publicArtifact(f, f.downloads[0], row.size);
   }
   const result = await stageFiles(id, { work, stage, loader, filtered, log });
+  if (result && active()) {
+    const extras = manifest.files.filter(
+      (f) => !include({ path: f.path, env: { server: f.serverEnv } }) || clientPaths.has(f.path)
+    );
+    require('../playerMods').remember(id, manifest, extras);
+  }
   return result && { ...result, rules: defaults };
 }
 
 // A CurseForge manifest pins (project, file) pairs rather than URLs. Respect
 // file distribution permissions and never manufacture a CDN link for a gap.
-async function prepareCurseforge(id, { text, dir, log }) {
+async function prepareCurseforge(id, { text, dir, log, env = {} }) {
   const importer = require('../contentZip');
   const manifest = importer.parsePackManifest(text);
   const key = manifest.loader === 'fabric' ? 'fabric-loader' : manifest.loader;
   const loader = loaderEnv({ minecraft: manifest.mcVersion, [key]: manifest.loaderVersion }, {});
   if (!loader) return null;
-  const items = await importer.resolveManifestEntries(manifest.files);
+  const players = require('../playerMods');
+  const { items, clientOnly, excluded } = await players.splitCurseforge(
+    await importer.resolveManifestEntries(manifest.files),
+    env
+  );
   const entries = [];
   const work = [];
   const names = new Set();
-  let filtered = 0;
+  let filtered = clientOnly.length;
   let budget = 4 * 1024 ** 3;
   for (const [i, item] of items.entries()) {
     if (!item.required) {
@@ -382,6 +393,10 @@ async function prepareCurseforge(id, { text, dir, log }) {
   const stage = safeJoin(dir, 'pack');
   fs.mkdirSync(stage, { recursive: true });
   const result = await stageFiles(id, { work, stage, loader, filtered, log });
+  if (result && active()) {
+    players.remember(id, manifest, clientOnly);
+    if (excluded.size) fs.writeFileSync(safeJoin(stage, 'cf-client-mods'), [...excluded].join(','));
+  }
   return result && { ...result, entries };
 }
 
@@ -411,7 +426,7 @@ async function prepareNativeCurseforge(id, env, dir, log) {
   });
   const text = entries.get('manifest.json')?.toString('utf8');
   if (!text || !active()) return [];
-  const result = await prepareCurseforge(id, { text, dir, log });
+  const result = await prepareCurseforge(id, { text, dir, log, env });
   if (!result || !active()) return [];
   const repo = safeJoin(result.stage, 'downloads');
   fs.mkdirSync(safeJoin(repo, 'mods'), { recursive: true });
@@ -420,6 +435,7 @@ async function prepareNativeCurseforge(id, env, dir, log) {
   }
   const manifest = require('../contentZip').parsePackManifest(text);
   const ignored = await require('./overrides').inspectOverrides(id, archive, [manifest.overridesPrefix], env);
+  if (active()) require('../playerMods').rememberEmbedded(id, manifest, ignored);
   if (ignored.length) fs.writeFileSync(safeJoin(result.stage, 'cf-excludes'), ignored.map((m) => m.path).join(','));
   fs.linkSync(archive, safeJoin(result.stage, 'curseforge.zip'));
   return result.files;

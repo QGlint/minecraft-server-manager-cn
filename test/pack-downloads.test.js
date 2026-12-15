@@ -425,6 +425,7 @@ test('native CurseForge boot serves the verified archive and allowed required mo
     files: [
       { projectID: 11, fileID: 1234, required: true },
       { projectID: 22, fileID: 5678, required: false },
+      { projectID: 33, fileID: 6789, required: true },
     ],
   };
   const root = dataPath('stage', 'cf-native');
@@ -446,7 +447,24 @@ test('native CurseForge boot serves the verified archive and allowed required mo
     hashes: hashes(archive),
     downloadUrl: 'https://edge.forgecdn.net/files/123/4/fixture.zip',
   }));
+  const hud = hashes(Buffer.from('client HUD'))[0].value;
+  t.mock.method(api, 'getVersionsByHashes', async (keys) =>
+    keys.includes(hud)
+      ? {
+          [hud]: { project_id: 'hud', files: [{ hashes: { sha1: hud } }] },
+        }
+      : {}
+  );
+  t.mock.method(api, 'getProjectsBulk', async () => ({ hud: { server_side: 'unsupported' } }));
   t.mock.method(cf, 'getFilesBulk', async () => [
+    {
+      fileId: 6789,
+      modId: 33,
+      fileName: 'hud.jar',
+      hashes: [{ algo: 1, value: hud }],
+      fileLength: 10,
+      downloadUrl: 'https://edge.forgecdn.net/files/678/9/hud.jar',
+    },
     {
       fileId: 1234,
       modId: 11,
@@ -463,6 +481,14 @@ test('native CurseForge boot serves the verified archive and allowed required mo
   await packs.prepareNativeCurseforge('srv_cfnative', env, root, () => {});
   assert.deepEqual(fs.readFileSync(path.join(root, 'pack/curseforge.zip')), archive);
   assert.deepEqual(fs.readFileSync(path.join(root, 'pack/downloads/mods/allowed.jar')), bytes);
+  assert.equal(fs.readFileSync(path.join(root, 'pack/cf-client-mods'), 'utf8'), '33');
+  assert.equal(fs.existsSync(path.join(root, 'pack/downloads/mods/hud.jar')), false);
+  const players = require('../src/services/playerMods');
+  assert.equal(players.read('srv_cfnative').automatic.files[0].sha1, hud);
+  const upload = dataPath('tmp', 'test-cf-players.zip');
+  fs.writeFileSync(upload, archive);
+  const preview = await require('../src/services/contentZip').previewStandalone(upload);
+  assert.deepEqual(preview.skipped.clientOnly, ['mods/hud.jar']);
   assert.equal(net.mock.callCount(), 2);
 });
 

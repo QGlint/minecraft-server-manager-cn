@@ -549,6 +549,7 @@ router.get(
         .map((e) => ({ ts: e.created_at, actor: e.actor, ...e.details }))
         .reverse();
     } else if (tab === 'mods') {
+      if (perms.content) context.zipReport = require('../../services/downloads/zipImport').read(row.id)?.report;
       context.mods = await require('../../services/mods')
         .listContent(row.id)
         .catch(() => []);

@@ -10,6 +10,7 @@ const sources = require('./sources');
 const install = require('./install');
 const modrinth = require('./modrinth');
 const packs = require('./packs');
+const zipImport = require('./zipImport');
 const auth = require('../gameAuth');
 const logger = require('../../logger')('download-boot');
 const LABEL = 'msm.downloads';
@@ -25,6 +26,7 @@ function plan(server, env) {
   }
   if (
     !agent &&
+    !zipImport.read(server.id)?.pending &&
     !modrinth.pinnedPack(env) &&
     !(
       regional &&
@@ -109,6 +111,8 @@ async function run(id, config) {
     };
     await sources.tracking.run({ log, current, serverId: id, record }, async () => {
       const files = label === 'agent' ? [await auth.agentFile()] : [];
+      if (!current()) return;
+      await zipImport.run(id, log, current);
       if (!current()) return;
       if (sources.policy().domestic && packs.pinnedCurseforge(env)) {
         fs.rmSync(safeJoin(dir, 'pack'), { recursive: true, force: true });

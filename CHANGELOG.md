@@ -7,6 +7,11 @@ its own dated entry.
 
 ## [Unreleased]
 
+## [0.15.9] - 2026-12-15
+
+- Move uploaded server pack installation to first startup. Show downloads in the console, keep the import report under Mods and retry failed downloads on the next start.
+- Separate the server mod list from player exports. Retain recognized client-only files, accept a supplemental player manifest and let admins select the files included in the launcher pack.
+
 ## [0.15.8] - 2026-12-15
 
 - Let admins choose Docker Hub, GHCR, DaoCloud or a custom public mirror for game images. In China mode, automatic pulls try DaoCloud and fall back to GHCR and Docker Hub with the same Java tag.

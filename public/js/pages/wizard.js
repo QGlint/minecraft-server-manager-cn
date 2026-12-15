@@ -20,7 +20,6 @@ import { attachMotdEditor, toSectionCodes } from '../lib/motd.js';
 import { initDockerSettings } from '../lib/dockerSettings.js';
 import { wireCatalogConflicts } from '../lib/catalogConflicts.js';
 import { escapeHtml } from '../lib/format.js';
-import { showZipImportReport } from '../lib/zipImport.js';
 
 const root = document.getElementById('wizard');
 if (root) init();
@@ -399,7 +398,7 @@ function init() {
     }
   }
 
-  // ---- Create: custom zip (CF export or jar zip → create → bulk install → start) ----
+  // ---- Create: custom zip (create → start → stream import progress in the console) ----
   async function createFromZip(name, zipState) {
     const loader = zipState.loader;
     const mcVersion = zipState.mcVersion;
@@ -449,13 +448,7 @@ function init() {
         },
       });
       zipPicker.clear();
-      showZipImportReport({
-        serverId: result.serverId,
-        report: result.report,
-        onDone: () => {
-          location.href = `/servers/${result.serverId}`;
-        },
-      });
+      location.href = `/servers/${result.serverId}/console`;
     } catch (err) {
       if (err.dismissed) return; // creation continues server-side - task tray takes over
       toast(err.message || 'That server could not be created. Please try again.', { kind: 'error', timeout: 12000 });
@@ -1125,11 +1118,14 @@ function initZipUpload(packPicker) {
       const skipped = p.skipped?.clientOnly || [];
       const update = () => {
         state.selections = [...chosen];
-        summary.textContent = message('Server mod plan · {selected}/{count} selected · {skipped} client-only skipped', {
-          selected: chosen.size,
-          count: p.items.length,
-          skipped: skipped.length,
-        });
+        summary.textContent = message(
+          'Server mod plan · {selected}/{count} selected · {skipped} client-only for players',
+          {
+            selected: chosen.size,
+            count: p.items.length,
+            skipped: skipped.length,
+          }
+        );
       };
       for (const item of p.items) {
         const status = item.verdict?.status;
@@ -1164,7 +1160,7 @@ function initZipUpload(packPicker) {
       if (skipped.length) {
         const hint = document.createElement('p');
         hint.className = 'mt-2 text-xs text-ink-faint';
-        hint.textContent = message('Skipped client-only mods: {mods}', {
+        hint.textContent = message('Client-only mods kept for players: {mods}', {
           mods: skipped.map((s) => s.split('/').pop()).join(', '),
         });
         list.append(hint);

@@ -1,3 +1,4 @@
+import { setupPlayerMods } from '../lib/playerMods.js';
 // Mods tab: add-by-link, registry search modal (Modrinth/CurseForge/Hangar/
 // SpigotMC), zip + mrpack import, toggle, delete.
 import { toast } from '../lib/toast.js';
@@ -27,6 +28,10 @@ if (root)
   );
 
 function init(serverId, serverType, mcVersion, serverLoader, cfEnabled) {
+  setupPlayerMods(serverId, root);
+  document.getElementById('mods-zip-report')?.addEventListener('click', () => {
+    showZipImportReport({ serverId, report: JSON.parse(document.getElementById('mods-zip-report-data').textContent) });
+  });
   const mc = (mcVersion || '').replace(/^(LATEST|SNAPSHOT) \((.+)\)$/, '$2');
   const contentKind = ['PAPER', 'PURPUR', 'SPIGOT', 'BUKKIT', 'FOLIA', 'LEAF', 'PUFFERFISH', 'CANYON'].includes(
     serverType

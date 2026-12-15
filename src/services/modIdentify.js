@@ -206,6 +206,7 @@ async function identifyJars(files) {
       const v = byHash[item.sha1];
       if (!v) continue;
       const p = projects[v.project_id] || {};
+      if (p.server_side === 'unsupported') item.clientOnly = true;
       item.identity = {
         source: 'modrinth',
         platform: 'modrinth',

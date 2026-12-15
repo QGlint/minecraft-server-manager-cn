@@ -293,7 +293,7 @@ function createServer(input, opts = {}) {
 async function createServerImpl(
   id,
   input,
-  { actor = 'system', start = false, allowSwitch = false, onProgress = () => {}, javaTagHint } = {}
+  { actor = 'system', start = false, allowSwitch = false, onProgress = () => {}, javaTagHint, zipImport } = {}
 ) {
   // Fail fast instead of shipping a crash-looping container: anything
   // CurseForge needs the API key present in the panel's store.
@@ -394,6 +394,7 @@ async function createServerImpl(
       if (total) onProgress(`Downloading image: ${Math.round((current / total) * 100)}%…`);
     });
 
+    if (zipImport) require('./downloads/zipImport').stage(id, { ...zipImport, actor });
     const env = assembleEnv(server);
     onProgress('Creating container…');
     const containerId = await containers.createContainer({
@@ -416,6 +417,7 @@ async function createServerImpl(
     // A removal failure here isn't "expected" like the dir-cleanup misses below -
     // it can leak a real Docker container with nothing pointing back to it, so
     // it's worth a trace even though it doesn't block the rollback.
+    if (zipImport) require('./downloads/zipImport').clean(id);
     await containers.removeContainer(id).catch((cleanupErr) => {
       logger.warn('Could not remove a partial container while rolling back a failed create.', {
         serverId: id,
@@ -1047,6 +1049,7 @@ async function deleteServerImpl(id, { actor = 'system', keepWorld = true, keepBa
   const server = mustGet(id);
   await containers.stopContainer(id).catch(() => {});
   await containers.removeContainer(id);
+  require('./downloads/zipImport').clean(id);
   let freedBytes = 0;
   const dir = dataPath('servers', id);
   if (!keepWorld && fs.existsSync(dir)) {

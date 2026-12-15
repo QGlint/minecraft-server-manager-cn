@@ -1,6 +1,6 @@
 // Shared UI for the mod-zip importer: the post-import report modal, with
 // Open-CF-page + Upload-jar rows for mods whose authors disallow automated
-// downloads. Used by the Mods tab and the wizard's create-from-zip flow.
+// downloads. Used for live imports and saved first-start reports.
 
 import { toast } from './toast.js';
 import { openModal } from './modal.js';

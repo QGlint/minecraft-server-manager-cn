@@ -5,12 +5,15 @@ set -eu
 trap 'exit 0' TERM INT
 echo '[MSM] Starting download checks'
 exec 3</msm/progress
-while true; do
+drain_progress() {
   while IFS= read -r line <&3; do
     printf '[MSM] %s\n' "$line"
   done
-  if [[ -f /msm/failed ]]; then echo '[MSM] ERROR: download failed' >&2; exit 1; fi
-  if [[ -f /msm/ready ]]; then break; fi
+}
+while true; do
+  drain_progress
+  if [[ -f /msm/failed ]]; then drain_progress; echo '[MSM] ERROR: download failed' >&2; exit 1; fi
+  if [[ -f /msm/ready ]]; then drain_progress; break; fi
   if (( SECONDS >= 7200 )); then echo '[MSM] ERROR: download timed out' >&2; exit 1; fi
   sleep 1
 done
@@ -20,6 +23,9 @@ if [[ -s /msm/client-files ]]; then
   export MODRINTH_EXCLUDE_FILES="${MODRINTH_EXCLUDE_FILES:+${MODRINTH_EXCLUDE_FILES},}$(</msm/client-files)"
 fi
 if [[ -f /msm/pack/curseforge.zip ]]; then
+  if [[ -s /msm/pack/cf-client-mods ]]; then
+    export CF_EXCLUDE_MODS="${CF_EXCLUDE_MODS:+${CF_EXCLUDE_MODS},}$(</msm/pack/cf-client-mods)"
+  fi
   if [[ -s /msm/pack/cf-excludes ]]; then
     export CF_OVERRIDES_EXCLUSIONS="${CF_OVERRIDES_EXCLUSIONS:+${CF_OVERRIDES_EXCLUSIONS},}$(</msm/pack/cf-excludes)"
   fi

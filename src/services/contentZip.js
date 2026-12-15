@@ -213,6 +213,7 @@ function parseMrpackIndex(text) {
       alternatives: f.downloads.filter((u) => typeof u === 'string').slice(0, 8),
       size: Number(f.fileSize) || null,
       serverEnv: (f.env && f.env.server) || 'required',
+      clientEnv: (f.env && f.env.client) || 'required',
     }));
   return {
     name: String(raw.name || 'Modrinth modpack').slice(0, 120),
@@ -588,7 +589,11 @@ async function previewForServer(serverId, zipPath) {
   }
 
   if (info.type === 'curseforge-pack') {
-    const items = (await resolveManifestEntries(info.manifest.files)).map((e) => ({
+    const { items: resolved, clientOnly } = await require('./playerMods').splitCurseforge(
+      await resolveManifestEntries(info.manifest.files),
+      server.env
+    );
+    const items = resolved.map((e) => ({
       ...e,
       downloadUrl: undefined, // CDN URL is server-side detail; the client gets the CF page url
       hashes: undefined,
@@ -611,6 +616,7 @@ async function previewForServer(serverId, zipPath) {
       warnings.push(`Pack targets ${info.manifest.loader}, this server runs ${serverLoader}`);
     }
     return {
+      skipped: { clientOnly: clientOnly.map((f) => f.path) },
       type: 'curseforge-pack',
       pack: {
         name: info.manifest.name,
@@ -694,7 +700,11 @@ async function previewStandalone(zipPath, expectedType = '', slug = '') {
     };
   }
   if (info.type === 'curseforge-pack') {
-    const items = (await resolveManifestEntries(info.manifest.files)).map((e) => ({
+    const { items: resolved, clientOnly } = await require('./playerMods').splitCurseforge(
+      await resolveManifestEntries(info.manifest.files),
+      require('./settings').get('instanceEnvDefaults', {})
+    );
+    const items = resolved.map((e) => ({
       ...e,
       downloadUrl: undefined,
       hashes: undefined,
@@ -706,6 +716,7 @@ async function previewStandalone(zipPath, expectedType = '', slug = '') {
         : { status: 'unknown' },
     }));
     return {
+      skipped: { clientOnly: clientOnly.map((f) => f.path) },
       type: 'curseforge-pack',
       pack: {
         name: info.manifest.name,
@@ -779,11 +790,8 @@ async function applyOverridesTo(serverId, zipPath, overridesPrefix, { actor = 's
   const totalBytes = overrideFiles.reduce((n, e) => n + (e.size || 0), 0);
   if (totalBytes > MAX_OVERRIDE_BYTES) throw httpError(413, 'Overrides tree is too large');
 
-  const ignored = new Set(
-    (await require('./downloads/overrides').inspectOverrides(serverId, zipPath, prefixes, server.env)).map(
-      (m) => m.name
-    )
-  );
+  const clientMods = await require('./downloads/overrides').inspectOverrides(serverId, zipPath, prefixes, server.env);
+  const ignored = new Set(clientMods.map((m) => m.name));
   // Reversibility first: copy aside everything the extraction would replace
   // (a path present in several trees is backed up once).
   // backupRel is a POSIX-style path on purpose: it's reported to callers, stored
@@ -834,6 +842,11 @@ async function applyOverridesTo(serverId, zipPath, overridesPrefix, { actor = 's
     summary: `Modpack overrides applied: ${applied} files (${backedUp} overwritten files backed up to ${backupRel}).`,
     details: { applied, backedUp, backupDir: backedUp ? backupRel : null },
   });
+  require('./playerMods').rememberEmbedded(
+    serverId,
+    { mcVersion: server.mc_version, loader: modsService.loaderOf(server) },
+    clientMods
+  );
   return { applied, backedUp, backupDir: backedUp ? backupRel : null };
 }
 
@@ -841,19 +854,26 @@ async function applyOverridesTo(serverId, zipPath, overridesPrefix, { actor = 's
 
 // Keep quota checks, filename conflicts and overlay writes in manifest
 // order, but overlap network reads in a bounded window.
-async function installQueue(queue, resolve, serverId, kind, actor, onStep, report) {
+async function installQueue(queue, resolve, serverId, kind, actor, onStep, report, current) {
   const library = require('./library');
-  async function fetchFile(e, i) {
+  const { MIN } = require('./downloads/segments');
+  let segmented = false;
+  async function fetchFile(e) {
+    const allowSegments = !segmented && e.size >= MIN;
+    if (allowSegments) segmented = true;
     try {
+      if (!current()) return {};
       const spec = resolve(e, kind);
       const lib = await library.downloadToLibrary(spec.downloadUrl, spec.meta, {
         actor,
         serverId,
-        allowSegments: i % 3 === 0,
+        allowSegments,
       });
       return { spec, lib };
     } catch (error) {
       return { error };
+    } finally {
+      if (allowSegments) segmented = false;
     }
   }
   const pending = queue.slice(0, 3).map(fetchFile);
@@ -861,7 +881,8 @@ async function installQueue(queue, resolve, serverId, kind, actor, onStep, repor
     const e = queue[i];
     onStep(`Installing mod ${i + 1}/${queue.length}: ${e.name}…`);
     const { spec, lib, error } = await pending.shift();
-    if (i + 3 < queue.length) pending.push(fetchFile(queue[i + 3], i + 3));
+    if (!current()) return;
+    if (i + 3 < queue.length) pending.push(fetchFile(queue[i + 3]));
     try {
       if (error) throw error;
       const { filename } = await modsService.installResolved(serverId, spec, { actor, prepared: lib });
@@ -882,7 +903,14 @@ async function installQueue(queue, resolve, serverId, kind, actor, onStep, repor
 async function importForServer(
   serverId,
   zipPath,
-  { selections = null, applyOverrides = false, actor = 'system', onStep = () => {} } = {}
+  {
+    selections = null,
+    applyOverrides = false,
+    actor = 'system',
+    onStep = () => {},
+    current = () => true,
+    firstBoot = false,
+  } = {}
 ) {
   const server = serverTarget(serverId);
   // Server-type-derived, like every other install path — a hardcoded 'mod'
@@ -905,21 +933,28 @@ async function importForServer(
       if (wanted && !wanted.has(e.path)) report.skipped.push({ name: e.name, reason: 'deselected' });
       else queue.push(e);
     }
-    await installQueue(queue, mrpackDownload, serverId, targetKind, actor, onStep, report);
-    if (applyOverrides) {
+    await installQueue(queue, mrpackDownload, serverId, targetKind, actor, onStep, report, current);
+    if (applyOverrides && current() && !(firstBoot && report.failed.length)) {
       onStep('Applying pack overrides…');
       report.overrides = await applyOverridesTo(serverId, zipPath, info.overridesPrefixes, { actor });
     }
+    if (current() && !report.failed.length) require('./playerMods').remember(serverId, info.manifest, clientOnly);
   } else if (info.type === 'curseforge-pack') {
     onStep(`Resolving ${info.manifest.files.length} mods via CurseForge…`);
-    const entries = await resolveManifestEntries(info.manifest.files);
+    const { items: entries, clientOnly } = await require('./playerMods').splitCurseforge(
+      await resolveManifestEntries(info.manifest.files),
+      server.env
+    );
+    for (const f of clientOnly) report.skipped.push({ name: path.basename(f.path), reason: 'client-only' });
     const wanted = selections ? new Set(selections.map(Number)) : null;
     const queue = [];
     // Missing/blocked status outranks deselection: the UI force-unchecks those
     // rows, so 'deselected' would hide a pack's real gaps from the report and
     // the event log.
     for (const e of entries) {
-      if (!e.resolved) {
+      if (!e.resolved && firstBoot && wanted && !wanted.has(e.fileId)) {
+        report.skipped.push({ name: e.name, reason: 'unavailable on CurseForge' });
+      } else if (!e.resolved) {
         report.failed.push({ name: e.name, reason: 'file no longer exists on CurseForge' });
       } else if (!e.downloadable) {
         report.blocked.push({
@@ -935,11 +970,12 @@ async function importForServer(
         queue.push(e);
       }
     }
-    await installQueue(queue, curseforgeDownload, serverId, targetKind, actor, onStep, report);
-    if (applyOverrides) {
+    await installQueue(queue, curseforgeDownload, serverId, targetKind, actor, onStep, report, current);
+    if (applyOverrides && current() && !(firstBoot && report.failed.length)) {
       onStep('Applying pack overrides…');
       report.overrides = await applyOverridesTo(serverId, zipPath, info.manifest.overridesPrefix, { actor });
     }
+    if (current() && !report.failed.length) require('./playerMods').remember(serverId, info.manifest, clientOnly);
   } else {
     onStep(`Reading ${info.jarEntries.length} jars…`);
     const tmpDir = dataPath('tmp');
@@ -957,7 +993,14 @@ async function importForServer(
       });
     const wanted = selections ? new Set(selections) : null;
     const names = [];
-    for (const entry of identified.map((j) => j.filename)) {
+    const clientMods = [];
+    for (const item of identified) {
+      const entry = item.filename;
+      if (firstBoot && (item.clientOnly || item.meta?.clientOnly)) {
+        clientMods.push({ path: 'mods/' + path.basename(entry), sha1: item.sha1 });
+        report.skipped.push({ name: path.basename(entry), reason: 'client-only' });
+        continue;
+      }
       const verdict = wanted ? null : judge(entry);
       if (wanted && !wanted.has(entry)) {
         report.skipped.push({ name: path.basename(entry), reason: 'deselected' });
@@ -967,6 +1010,16 @@ async function importForServer(
         names.push(entry);
       }
     }
+    if (firstBoot && current())
+      require('./playerMods').rememberEmbedded(
+        serverId,
+        { mcVersion: server.mc_version, loader: modsService.loaderOf(server) },
+        clientMods
+      );
+    const selected = new Set(names);
+    for (const [entry, file] of jarPaths) {
+      if (!selected.has(entry)) await fsp.rm(file, { force: true });
+    }
     for (let i = 0; i < names.length; i += 1) {
       const entry = names[i];
       const base = path.basename(entry);
@@ -974,6 +1027,7 @@ async function importForServer(
       const tmpFile =
         jarPaths.get(entry) || path.join(tmpDir, `zipjar-${Date.now()}-${i}-${base.replace(/[^\w.-]/g, '_')}`);
       try {
+        if (!current()) continue;
         const res = await modsService.installLocalContent(serverId, tmpFile, base, {
           identity: identityByEntry.get(entry) || null,
           actor,
@@ -987,6 +1041,7 @@ async function importForServer(
     }
   }
 
+  if (!current()) return report;
   recordEvent({
     serverId,
     actor,
