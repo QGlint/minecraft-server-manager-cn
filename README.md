@@ -1,15 +1,15 @@
 # Minecraft Server Manager
 
-[简体中文 · 安装与配置](README.zh-CN.md) · This fork builds from source with Docker Compose. The upstream installer and release links below point to the original English distribution.
+[简体中文 · 安装与配置](README.zh-CN.md) · The installer and Compose use the CN panel image. For a local build, add `-f docker-compose.yml -f compose.build.yml` to Docker Compose.
 
 <p align="center">
   <img src="docs/screenshots/01-dashboard.png" alt="Dashboard with all Minecraft servers at a glance" width="920">
 </p>
 
 <p align="center">
-  <a href="https://github.com/anefzaoui/minecraft-server-manager/releases/latest"><img src="https://img.shields.io/github/v/release/anefzaoui/minecraft-server-manager?logo=github" alt="GitHub release"></a>
-  <a href="https://github.com/anefzaoui/minecraft-server-manager/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/anefzaoui/minecraft-server-manager/ci.yml?logo=github&label=ci" alt="CI"></a>
-  <a href="https://github.com/anefzaoui/minecraft-server-manager/pkgs/container/minecraft-server-manager"><img src="https://img.shields.io/badge/ghcr.io-amd64%20%7C%20arm64-2496ED?logo=docker&logoColor=white" alt="GHCR image"></a>
+  <a href="https://github.com/QGlint/minecraft-server-manager-cn/releases/latest"><img src="https://img.shields.io/github/v/release/QGlint/minecraft-server-manager-cn?logo=github" alt="GitHub release"></a>
+  <a href="https://github.com/QGlint/minecraft-server-manager-cn/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/QGlint/minecraft-server-manager-cn/ci.yml?logo=github&label=ci" alt="CI"></a>
+  <a href="https://github.com/QGlint/minecraft-server-manager-cn/pkgs/container/minecraft-server-manager-cn"><img src="https://img.shields.io/badge/ghcr.io-amd64%20%7C%20arm64-2496ED?logo=docker&logoColor=white" alt="GHCR image"></a>
   <img src="https://img.shields.io/github/stars/anefzaoui/minecraft-server-manager?logo=github" alt="GitHub stars">
   <img src="https://img.shields.io/badge/node-%E2%89%A524-339933?logo=nodedotjs&logoColor=white" alt="Node 24+">
   <a href="LICENSE"><img src="https://img.shields.io/github/license/anefzaoui/minecraft-server-manager" alt="MIT license"></a>
@@ -112,14 +112,14 @@ by host path).
 
 ### 🐳 Option 1: Docker (Linux hosts, Portainer, Dockge, compose)
 
-A pre-built multi-arch image (amd64 + arm64) is published to GHCR on every release:
-`ghcr.io/anefzaoui/minecraft-server-manager:latest` (or pin a version tag, e.g. `:v0.15.0`).
+The release workflow targets this multi-arch image (amd64 + arm64) on GHCR:
+`ghcr.io/qglint/minecraft-server-manager-cn:latest` (or pin a version tag, e.g. `:v0.15.0`).
 
 On a fresh Linux server, the installer does the whole thing: installs Docker if it's missing, writes
 `/opt/msm`, starts the panel, and waits until it answers.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/anefzaoui/minecraft-server-manager/main/deploy/install.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/QGlint/minecraft-server-manager-cn/main/deploy/install.sh | sudo bash
 ```
 
 Run it again any time to upgrade; it keeps your data, your `.env`, and any edits you made to the
@@ -178,7 +178,7 @@ host.docker.internal:host-gateway` (Docker Engine 20.10+) for the fallback path;
 ### 🖥️ Option 2: From source (any OS, incl. Windows/macOS)
 
 ```bash
-git clone https://github.com/anefzaoui/minecraft-server-manager.git minecraft-server-manager
+git clone https://github.com/QGlint/minecraft-server-manager-cn.git minecraft-server-manager
 cd minecraft-server-manager
 pnpm install               # installs deps and builds the Tailwind CSS (postinstall)
 pnpm run build             # optional: also build the esbuild client-JS bundle (raw source is served otherwise)

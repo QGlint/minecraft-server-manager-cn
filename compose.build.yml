@@ -1,0 +1,10 @@
+# Optional local build from a checkout.
+services:
+  panel:
+    image: ${PANEL_IMAGE:-msm-cn:local}
+    pull_policy: build
+    build:
+      context: .
+      args:
+        NODE_IMAGE: ${NODE_IMAGE:-node:24-alpine}
+        NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmjs.org}

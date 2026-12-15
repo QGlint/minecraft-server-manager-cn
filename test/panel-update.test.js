@@ -34,7 +34,7 @@ test.after(async () => {
 });
 
 test.beforeEach(() => {
-  db.run("DELETE FROM api_cache WHERE key = 'panel-latest-release'");
+  db.run("DELETE FROM api_cache WHERE key = 'panel-latest-release:QGlint/minecraft-server-manager-cn'");
 });
 
 // Derived from package.json so a version bump never breaks this suite:
@@ -50,7 +50,7 @@ const RELEASE = {
   tag: `v${NEWER}`,
   name: `v${NEWER}`,
   publishedAt: '2026-01-01T00:00:00Z',
-  htmlUrl: `https://github.com/anefzaoui/minecraft-server-manager/releases/tag/v${NEWER}`,
+  htmlUrl: `https://github.com/QGlint/minecraft-server-manager-cn/releases/tag/v${NEWER}`,
 };
 
 test('checkLatest skips pre-releases so an rc tag is never offered as the update', async (t) => {
@@ -78,7 +78,10 @@ test('checkLatest reports an update when GitHub has a newer semver tag', async (
   assert.equal(r.latest.version, NEWER);
   assert.equal(r.latest.htmlUrl, RELEASE.htmlUrl);
   assert.equal(r.error, null);
-  assert.ok(db.get("SELECT 1 FROM api_cache WHERE key = 'panel-latest-release'"), 'result should be cached');
+  assert.ok(
+    db.get("SELECT 1 FROM api_cache WHERE key = 'panel-latest-release:QGlint/minecraft-server-manager-cn'"),
+    'result should be cached'
+  );
 });
 
 test('checkLatest reports no update for the same or an older tag, and tolerates non-semver tags', async (t) => {

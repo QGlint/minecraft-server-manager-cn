@@ -4,7 +4,7 @@
 # where we may install it). One code path: a provider-specific deployment should
 # call this rather than re-implementing it.
 #
-#   curl -fsSL https://raw.githubusercontent.com/anefzaoui/minecraft-server-manager/main/deploy/install.sh | sudo bash
+#   curl -fsSL https://raw.githubusercontent.com/QGlint/minecraft-server-manager-cn/main/deploy/install.sh | sudo bash
 #
 # It is safe to run twice. A second run upgrades the panel to the newest image
 # and leaves your data, .env, and any edits to docker-compose.yml alone (the
@@ -25,7 +25,7 @@ DIR="${MSM_DIR:-/opt/msm}"
 PORT="${MSM_PORT:-25564}"
 BIND="${MSM_BIND:-0.0.0.0}"
 TAG="${MSM_TAG:-latest}"
-IMAGE="${MSM_IMAGE:-ghcr.io/anefzaoui/minecraft-server-manager}"
+IMAGE="${MSM_IMAGE:-ghcr.io/qglint/minecraft-server-manager-cn}"
 CONTAINER_NAME='minecraft-server-manager'
 SKIP_DOCKER=0
 NO_START=0
@@ -146,11 +146,19 @@ services:
       - 'host.docker.internal:host-gateway'
     environment:
       DATA_DIR_HOST: \${DATA_DIR_HOST:?Set DATA_DIR_HOST in .env to the absolute host path for panel data}
+      MSM_REGION: \${MSM_REGION:-}
+      MSM_LANGUAGE: \${MSM_LANGUAGE:-auto}
+      MSM_DOWNLOAD_SOURCE: \${MSM_DOWNLOAD_SOURCE:-auto}
+      MSM_MIRROR_URL: \${MSM_MIRROR_URL:-}
+      MSM_CACHE_DIR: \${MSM_CACHE_DIR:-downloads}
+      MC_IMAGE_REPO: \${MC_IMAGE_REPO:-}
+      MC_IMAGE_REPO_CN: \${MC_IMAGE_REPO_CN:-}
+      PANEL_RELEASE_REPO: \${PANEL_RELEASE_REPO:-}
       # Behind a TLS-terminating reverse proxy, uncomment both of these:
       # TRUST_PROXY: '1'
       # COOKIE_SECURE: auto
     volumes:
-      - \${DATA_DIR_HOST}:/data
+      - \${DATA_DIR_HOST}:/data:z
       # The panel manages servers through the host daemon.
       - /var/run/docker.sock:/var/run/docker.sock
 EOF
